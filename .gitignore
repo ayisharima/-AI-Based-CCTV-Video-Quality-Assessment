@@ -10,3 +10,8 @@ nets/
 *.pem
 *.key
 .env
+samples/
+*.mov
+first_frame.jpg
+out*/
+
