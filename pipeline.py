@@ -1,7 +1,12 @@
 """Frame -> Diagnose -> Route -> Correct -> Compare.
 
-Run from the terminal:   python pipeline.py input.mp4 out_folder [routing_file.yaml]
+Run from the terminal:   python pipeline.py input.mp4 out_folder [routing_file.yaml] [--lossless]
 The dashboard (app.py) calls process_video() the same way.
+The corrected video is saved as corrected.mp4 in H.264 through ffmpeg (plays in browsers,
+high quality). If ffmpeg is not installed it falls back to OpenCV's mp4v, which is lossy
+enough to cost person detections; report.json says which one was used ("video_codec").
+--lossless saves corrected.avi (FFV1, lossless) instead, for detection tests. Browsers
+cannot play it, and OpenCV's FFV1 writer drops the last row/column of an odd frame size.
 
 Stability rules built in (all explained in GUIDE.md):
   - diagnose only every N frames, scores are smoothed (EMA)
@@ -14,6 +19,8 @@ Stability rules built in (all explained in GUIDE.md):
 """
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 
@@ -28,6 +35,49 @@ EMA_ALPHA = 0.5             # score smoothing
 OFF_RATIO = 0.7             # hysteresis: switch OFF below threshold * this
 MIN_SAMPLES_ON = 2          # hysteresis: samples in a row above threshold before switching ON
 RAMP_SECONDS = 1.0          # a fix fades in / out over this long (no sudden brightness step)
+H264_CRF = 18               # ffmpeg quality: 18 is visually lossless, lower = bigger file
+
+
+class H264Writer:
+    """Same write()/release() as cv2.VideoWriter, but pipes frames into ffmpeg (libx264).
+    yuv420p + faststart so browsers can play it; odd sizes are padded by one pixel
+    because yuv420p needs even width and height."""
+
+    def __init__(self, path, fps, w, h, ffmpeg="ffmpeg"):
+        cmd = [ffmpeg, "-loglevel", "error", "-y",
+               "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", f"{fps:.6f}", "-i", "-",
+               "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", str(H264_CRF),
+               "-pix_fmt", "yuv420p", "-movflags", "+faststart", path]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def write(self, frame):
+        try:
+            self.proc.stdin.write(frame.tobytes())
+        except (BrokenPipeError, OSError):
+            self.release()                      # raises with ffmpeg's own error message
+
+    def release(self):
+        if self.proc.stdin and not self.proc.stdin.closed:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+        err = self.proc.stderr.read().decode(errors="replace")
+        if self.proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg failed while writing the corrected video: {err.strip()}")
+
+
+def open_writer(out_dir, fps, w, h, lossless=False):
+    """Returns (writer, path, codec name)."""
+    if lossless:
+        path = os.path.join(out_dir, "corrected.avi")
+        return cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"FFV1"), fps, (w, h)), path, "ffv1"
+    path = os.path.join(out_dir, "corrected.mp4")
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        return H264Writer(path, fps, w, h, ffmpeg), path, "h264"
+    return cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h)), path, "mp4v"
 
 
 def load_routing(path="routing.yaml"):
@@ -56,7 +106,7 @@ def _mean_jump(tiles, trim=0.10, log=False):
     return float(keep.mean())
 
 
-def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml"):
+def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lossless=False):
     rows = load_routing(routing_path)
     active_rows = sorted([r for r in rows if r["status"] == "implemented"],
                          key=lambda r: r["order"])
@@ -69,8 +119,7 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml"):
         raise RuntimeError(f"Could not open video: {src}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     w, h = int(cap.get(3)), int(cap.get(4))
-    out_path = os.path.join(out_dir, "corrected.mp4")
-    writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    writer, out_path, codec = open_writer(out_dir, fps, w, h, lossless)
 
     smoothed, state, streak = {}, {r["id"]: False for r in active_rows}, {r["id"]: 0 for r in active_rows}
     samples = []
@@ -179,6 +228,7 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml"):
                       "ratio_relative": round(rel_out / max(rel_in, 0.005), 2)},
         "speed": {"ms_per_frame": round(1000 * elapsed / max(idx, 1), 1)},
         "samples": samples, "summary": summary, "corrected_video": out_path,
+        "video_codec": codec,
     }
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2)
@@ -186,6 +236,8 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml"):
 
 
 if __name__ == "__main__":
-    routing = sys.argv[3] if len(sys.argv) > 3 else "routing.yaml"     # optional: another routing file
-    rep = process_video(sys.argv[1], sys.argv[2], routing_path=routing)
+    lossless = "--lossless" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--lossless"]
+    routing = args[2] if len(args) > 2 else "routing.yaml"     # optional: another routing file
+    rep = process_video(args[0], args[1], routing_path=routing, lossless=lossless)
     print(json.dumps({"summary": rep["summary"], "stability": rep["stability"], "speed": rep["speed"]}, indent=2))
