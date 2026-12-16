@@ -21,6 +21,8 @@ Modules (all share the same diagnosis, so only the fix differs):
 
 Diagnosis: `score = min(ramp(dark channel mean), ramp(contrast spread P95-P5), ramp(mean saturation))`,
 all measured on the frame scaled to 320 wide. All three must agree. Threshold 0.50.
+**Experiments 1-6 use this three-term version.** A fourth term (black level) was added
+afterwards, in Experiment 8; the module now uses four terms.
 
 | Ramp | Starting values | Tuned values (clips 1-4) |
 |---|---|---|
@@ -300,6 +302,165 @@ Before/after frames (original / control / DCP / CLAHE / stretch at frames 60, 25
 - Without a reference, "better" here is judged by eye and by the haze measures, which DCP is
   built to lower. It is not proof that the picture is closer to the truth.
 
+## Experiment 7: what does the haze fix do to an overexposed picture?
+
+Experiment 2's false alarm: overexposed clip4 (white walls) at +1.5 and +2.2 stops was flagged
+as fog and the dehazing fix switched on. Here the fix is forced on and compared with the no-fix
+control. Reference = `clip4_haze_clean.mov` (the original clip4 with the same resize, length
+cap and encoding). Every 5th frame. The three-term auto run from Experiment 2 gives the same
+numbers as forced, because it had the fix on for 99% of samples.
+
+| Level | | SSIM | PSNR (dB) | Mean brightness | Clipped (>= 250) | Very dark (< 40) |
+|---|---|---|---|---|---|---|
+| (original clip4) | | 1 | - | 131 | 0.1% | 2.8% |
+| medium (+1.5 stops) | control (no fix) | **0.831** | 11.8 | 194 | 25.4% | 1.6% |
+| medium (+1.5 stops) | haze forced on | 0.762 | **13.9** | 169 | 25.9% | 3.6% |
+| hard (+2.2 stops) | control (no fix) | **0.685** | 8.9 | 219 | 44.4% | 1.1% |
+| hard (+2.2 stops) | haze forced on | 0.617 | **9.8** | 204 | 44.6% | 3.1% |
+
+**It harms.** SSIM (structure) drops by 0.07 at both levels. PSNR rises by 1-2 dB only because
+the fix darkens the whole picture toward the original's brightness. The clipped walls stay
+white (nothing to recover there), the mid-tones get darker and an orange colour cast appears on
+the carpet and walls. Frames: `out/haze/over/clip4_medium_montage.jpg` and
+`clip4_hard_montage.jpg` (original / overexposed / haze fix).
+
+## Experiment 8: black level as a fourth diagnosis term
+
+Because Experiment 7 showed harm, the black level was added:
+`score = min(ramp(dark channel), ramp(spread), ramp(saturation), ramp(black level))`, with
+black level = 1st percentile of min(B, G, R) / 255 on the 320-wide frame, ramp 0 at **0.11**,
+1 at **0.20**. The ramp was set from the tuning clips only (clips 1-4 and clip new): highest
+clean value 0.102 (clip2), lowest mild value 0.122 (clip3). The overexposed clips were not
+used to set it; they are the test.
+
+**clip5 is no longer a held-out clip.** Its results were seen in Experiments 1-5 before this
+term was designed, so below it is marked "seen". There is no unseen fake-haze clip left.
+
+Black level per clip (median, every 15th frame):
+
+| | clean | mild | medium | heavy |
+|---|---|---|---|---|
+| clip1 | 0.000 | 0.153 | 0.257 | 0.365 |
+| clip2 | 0.094 | 0.243 | 0.349 | 0.455 |
+| clip3 | 0.004 | 0.137 | 0.239 | 0.345 |
+| clip4 | 0.039 | 0.290 | 0.425 | 0.529 |
+| clip5 (seen) | 0.004 | 0.200 | 0.302 | 0.404 |
+| clip new | 0.000 | | | |
+| Clip haze (real) | | | 0.316 | |
+
+| Overexposed | mild | medium | hard |
+|---|---|---|---|
+| clip1 | 0.004 | 0.016 | 0.035 |
+| clip2 | 0.137 | 0.180 | 0.235 |
+| clip3 | 0.008 | 0.020 | 0.035 |
+| clip4 | 0.067 | 0.094 | 0.129 |
+| clip5 | 0.004 | 0.008 | 0.016 |
+
+Overexposure lifts dark pixels much less than fog does (fog adds airlight to every pixel;
+overexposure multiplies, and dark x gain stays dark).
+
+### Experiment 1 again, both versions (flagged = share of samples with score >= 0.50)
+
+| Clip / level | 3 terms | 4 terms |
+|---|---|---|
+| clips 1-4 clean | 0% | 0% |
+| clip1 / mild, medium, heavy | 0 / 75 / 100% | 0 / 75 / 100% |
+| clip2 / mild, medium, heavy | 88 / 100 / 100% | 88 / 100 / 100% |
+| clip3 / mild, medium, heavy | 0 / 100 / 100% | 0 / 100 / 100% |
+| clip4 / mild, medium, heavy | 100 / 100 / 100% | 100 / 100 / 100% |
+| clip new | 0% | 0% |
+| clip5 (seen) / clean, mild, medium, heavy | 0 / 0 / 100 / 100% | 0 / 0 / 100 / 100% |
+| Clip haze (real) | 100% | 100% |
+
+Identical on every hazy and clean clip. A fourth term in a minimum can only lower the score,
+so it cannot catch more mild haze; it can only remove false alarms.
+
+### Experiment 2 again, both versions (pipeline, `routing_haze.yaml`, threshold 0.50)
+
+| Clip | 3 terms: flagged / fix on / max score | 4 terms: flagged / fix on / max score |
+|---|---|---|
+| clean clips 1-5 | 0% / 0% / 0.00 | 0% / 0% / 0.00 |
+| clip new | 0% / 0% / 0.00 | 0% / 0% / 0.00 |
+| overexposed clips 1, 2, 3, 5 (all levels), clip4 mild | 0% / 0% / 0.19 at most | 0% / 0% / 0.19 at most |
+| **overexposed clip4 medium** | **100% / 99% / 0.81** | **0% / 0% / 0.00** |
+| **overexposed clip4 hard** | **100% / 99% / 1.00** | **0% / 0% / 0.30** |
+
+The false alarm is gone. **The margin is thin**: overexposed clip4 hard has a black level of
+0.118-0.137 against a ramp start of 0.11 (score up to 0.30); a slightly harder overexposure of a
+white room would reach the threshold again. Overexposed clip2 hard has a black level of 0.235
+(full black-level term) and is kept off only by the other three terms.
+
+## Experiment 9: person detection (YOLO) on the real hazy clip
+
+`detect_compare.py`'s `analyse()`, yolov8n, person class, confidence 0.25, every 5th frame
+(102 frames). The original is the answer key, as in the exposure experiments.
+
+| Video | Frames with a person | Avg persons | Avg confidence | Original's person frames caught | Extra frames |
+|---|---|---|---|---|---|
+| original | 12.7% | 0.14 | 0.623 | 100% | 0% |
+| control (no fix) | 12.7% | 0.14 | 0.623 | 100% | 0% |
+| haze (DCP) | 12.7% | 0.14 | 0.581 | 84.6% | 2.2% |
+| haze_stretch | 11.8% | 0.14 | 0.534 | 92.3% | 0% |
+
+Only 13 sampled frames have a person, and the first 4 are identical in all versions (the fix
+switches on after the second diagnosis sample and fades in over 1 s), so about 7 frames really
+test the fix. The 4 frames where the versions disagree, checked by eye:
+
+| Frame | Original | haze (DCP) | haze_stretch |
+|---|---|---|---|
+| 35 | false box on the shelves (0.33); the real person is missed | nothing (person still missed) | nothing (person still missed) |
+| 170 | person found (0.60) | **person missed** | person found (0.28) |
+| 225 | nothing | **false box on the shelves (0.28)** | nothing |
+| 255 | nothing | **false box on the shelves (0.25)** | nothing |
+
+**Neither fix helps detection here; the haze fix makes it slightly worse** (one real person
+lost, two false boxes added, confidence down from 0.62 to 0.58). The stretch keeps the people
+but with lower confidence (0.53). The haze version also shows coloured fringes around the
+moving person (frame 170). Small sample: one 34 s clip with one person walking.
+
+## Experiment 10: updating the transmission every N frames
+
+New setting `update_every` (module constant `UPDATE_EVERY`, default **1** = the behaviour of
+Experiments 1-9; with N = 1 the output is identical to the committed version, 0 pixel
+difference over 60 frames). With N > 1, `observe()` re-estimates A and the transmission only on
+every N-th frame, with the running averages rescaled (0.95^N, 0.90^N) so they react over the
+same time; the refined transmission and the two full-size recovery maps are computed once per
+update and reused until the next one.
+
+Speed, module alone (observe + correct), 60 frames of the real clip at 1920x1080, the five
+settings interleaved over 4 rounds so a busy machine affects them all equally:
+
+| N | ms per 1080p frame, median (min-max) |
+|---|---|
+| 1 | 89.3 (87.8-98.6) |
+| 2 | 55.2 (52.9-58.0) |
+| 5 | 30.2 (28.9-30.7) |
+| 10 | 20.3 (19.5-20.7) |
+| 15 | 17.1 (16.3-18.0) |
+
+What is left at large N (about 13-17 ms) is the full-size multiply and subtract, which must run
+on every frame. Full pipeline runs of the same clip were also made, but the machine was busy
+during them (control 67 ms instead of 52; N = 2 slower than N = 1, which is impossible since it
+does strictly less work), so those timings are not reported.
+
+Quality (fix forced on, medium fake haze, SSIM against the clean clip from frame 60 on):
+
+| N | clip1 (person walking) mean / lowest frame | clip4 (people seated) mean / lowest | Stability (relative) clip1 / clip4 / real |
+|---|---|---|---|
+| 1 | 0.7603 / 0.7438 | 0.9314 / 0.9295 | 0.09 / 0.03 / 1.84 |
+| 2 | 0.7602 / 0.7432 | 0.9314 / 0.9294 | 0.09 / 0.03 / 1.77 |
+| 5 | 0.7607 / 0.7449 | 0.9314 / 0.9294 | 0.10 / 0.03 / 1.63 |
+| 10 | 0.7599 / 0.7383 | 0.9313 / 0.9295 | 0.10 / 0.03 / 1.70 |
+| 15 | 0.7593 / 0.7370 | 0.9313 / 0.9294 | 0.10 / 0.03 / 1.67 |
+
+(These clip1 numbers are a little higher than Experiment 3's 0.750 because frames 0-59, the
+fade-in, are left out here; compare the rows with each other.)
+
+**Up to N = 5 there is no measurable quality loss and the module is 3x faster** (89 -> 30 ms at
+1080p). At N = 10-15 the worst frame with a walking person drops slightly (0.744 -> 0.737),
+which fits a map that is up to 14 frames old around a moving person. The default is still 1;
+changing it is a separate decision.
+
 ## Conclusions (and their limits)
 
 1. **Dark channel dehazing is the best of the three fixes on fake haze**, by a clear margin at
@@ -308,22 +469,33 @@ Before/after frames (original / control / DCP / CLAHE / stretch at frames 60, 25
    picture, only mixed with grey. Where the fog is so thick that t is below 0.25, the fix
    stops (by design), and the far part of the picture stays foggy (clip1 heavy).
 3. **The diagnosis works for clean / medium / heavy** (0% clean, 75-100% medium and heavy,
-   held-out included; real clip 100%) but **misses mild haze on 3 of 5 clips**, and **flags an
-   overexposed white room as fog** (clip4 overexposed medium and hard, 100%).
+   held-out included; real clip 100%) but **misses mild haze on 3 of 5 clips**. The three-term
+   version **flagged an overexposed white room as fog**, and the fix then harmed it (SSIM -0.07,
+   Experiment 7). The black level term removes that false alarm without changing any other
+   result, but with a thin margin (Experiment 8), and clip5 was no longer unseen when it was
+   added.
 4. **At mild haze on bright scenes, the fix that gets switched on is slightly worse than doing
    nothing**, and the plain stretch would have been better.
 5. **No fix pulses** (stability 0.42 or lower on the fake clips; on the real clip the higher
    ratio is the camera's own small changes made more visible, as the frozen test shows).
 6. **Cost:** about +20 ms per frame at 640 wide, about +65 ms at 1080p on this machine.
-7. **Limits:** five stock clips with fake haze from the same model DCP assumes (best case for
+   Updating the transmission every 5 frames cuts the module from 89 to 30 ms per 1080p frame
+   with no measurable quality loss (Experiment 10).
+7. **The haze fix does not help person detection** on the real clip (Experiment 9): one real
+   person lost, two false boxes added, lower confidence. A clearer picture for people to look
+   at is not the same as a better picture for the detector.
+8. **Limits:** five stock clips with fake haze from the same model DCP assumes (best case for
    DCP), depth faked by image row, no clip with sky (the sky guard is untested), one real hazy
-   clip of 34 s, no company footage, and no person-detection check (skipped for now).
+   clip of 34 s with one person walking, no company footage, and no unseen fake-haze clip left
+   after the black-level term was added.
 
 ## Known problems found along the way
 
 | Problem | Where | Status |
 |---|---|---|
-| Overexposed white room flagged as fog | Experiment 2, clip4 over medium / hard | open: the three measures cannot separate them; the black-level measure (skipped for now) is the likely fix |
+| Overexposed white room flagged as fog, and the fix harms it | Experiments 2, 7 | fixed by the black-level term (Experiment 8), thin margin |
+| Haze fix loses one real person and adds two false boxes on the real clip | Experiment 9 | open; small sample |
+| Coloured fringes around a moving person after the haze fix | Experiment 9, real clip frame 170 | open: not yet traced (transmission lag or source compression) |
 | Mild haze missed on clip1, clip3, clip5 | Experiment 1 | open |
 | DCP slightly worse than no fix on mild bright scenes | Experiment 3, clip2 / clip4 mild | open |
 | DCP darkens the picture (real clip 139 -> 91) | Experiment 6 | open: a mild brightness lift after dehazing could be tested |
@@ -335,8 +507,9 @@ Before/after frames (original / control / DCP / CLAHE / stretch at frames 60, 25
 
 1. A complete copy of `Clip haze.mp4`, and more real fog / dirty-dome / smoke clips, including
    at least one outdoor clip **with sky** (the sky guard has not been tested).
-2. The black level measure as a fourth diagnosis term, to fix the overexposure false alarm and
-   possibly catch mild haze.
-3. Person detection (YOLO) before / after on the real clip and the medium / heavy fake clips.
-4. What the DCP fix does to an overexposed picture (the false-alarm case), and whether a
-   brightness lift after dehazing helps the real clip.
+2. A new unseen clip for the four-term score (clip5 has been seen), and a harder overexposure
+   of a white room to test the black-level margin.
+3. Person detection on the medium / heavy fake clips and on more real hazy clips with more
+   people; trace the coloured fringes around moving people.
+4. Whether a brightness lift after dehazing helps the real clip.
+5. Pipeline timing of `update_every` = 5 on a quiet machine, then decide the default.
