@@ -1,8 +1,14 @@
 """Make a BACKLIT test clip: a bright "window" on one side, the rest of the scene too dark.
 
 Usage:   python make_backlight_clip.py samples/clip1.mov samples/clip1_backlit.mov
+Levels:  python make_backlight_clip.py in.mov out.mov --level hard
+           mild   = window x1.7, rest x0.5
+           medium = window x2.1, rest x0.4
+           hard   = window x2.5, rest x0.15, plus sensor-like noise (sigma 4, like make_hard_dark.py)
+         Without --level: window x2.5, rest x0.3, no noise (the original default).
 Optional: python make_backlight_clip.py in.mov out.mov 0.35 2.5 0.3
-          (window width as a fraction of the frame, window gain, gain for the rest)
+          (window width as a fraction of the frame, window gain, gain for the rest;
+           these override the level's values)
 The output is 640 wide, keeps the source fps and is capped at 20 seconds. The window is one
 fixed soft-edged rectangle on the left side, like a camera facing a bright window or doorway.
 Needs ffmpeg on the PATH. The clip is saved at high quality so the effect survives compression.
@@ -13,12 +19,28 @@ import sys
 import cv2
 import numpy as np
 
-if len(sys.argv) < 3:
+LEVELS = {                       # window gain, rest gain, noise sigma
+    "mild": (1.7, 0.5, 0.0),
+    "medium": (2.1, 0.4, 0.0),
+    "hard": (2.5, 0.15, 4.0),
+}
+
+args, level = [], None
+it = iter(sys.argv[1:])
+for a in it:
+    if a == "--level":
+        level = next(it, None)
+    elif a.startswith("--level="):
+        level = a.split("=", 1)[1]
+    else:
+        args.append(a)
+if len(args) < 2 or (level is not None and level not in LEVELS):
     sys.exit(__doc__)
-src, dst = sys.argv[1], sys.argv[2]
-win_frac = float(sys.argv[3]) if len(sys.argv) > 3 else 0.35    # window width / frame width
-win_gain = float(sys.argv[4]) if len(sys.argv) > 4 else 2.5     # brightness inside the window
-rest_gain = float(sys.argv[5]) if len(sys.argv) > 5 else 0.3    # brightness everywhere else
+win_gain, rest_gain, sigma = LEVELS[level] if level else (2.5, 0.3, 0.0)
+src, dst = args[0], args[1]
+win_frac = float(args[2]) if len(args) > 2 else 0.35            # window width / frame width
+win_gain = float(args[3]) if len(args) > 3 else win_gain        # brightness inside the window
+rest_gain = float(args[4]) if len(args) > 4 else rest_gain      # brightness everywhere else
 OUT_W, MAX_SECONDS = 640, 20
 
 cap = cv2.VideoCapture(src)
@@ -46,17 +68,20 @@ try:
 except FileNotFoundError:
     sys.exit("ffmpeg was not found. Install it with:  winget install ffmpeg   (then reopen PowerShell)")
 
+rng = np.random.default_rng(0)
 n = 0
 while n < max_frames:
     ok, f = cap.read()
     if not ok:
         break
     f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)
-    out = np.clip(f.astype(np.float32) * gain, 0, 255).astype(np.uint8)
-    proc.stdin.write(out.tobytes())
+    out = f.astype(np.float32) * gain
+    if sigma > 0:
+        out += rng.normal(0, sigma, out.shape)                   # sensor noise after the light change
+    proc.stdin.write(np.clip(out, 0, 255).astype(np.uint8).tobytes())
     n += 1
 cap.release()
 proc.stdin.close()
 proc.wait()
-print(f"Wrote {dst}: {n} frames at {fps:.2f} fps, {w}x{h}, "
-      f"window {win_frac:.2f} of width x{win_gain}, rest x{rest_gain}")
+print(f"Wrote {dst}: {n} frames at {fps:.2f} fps, {w}x{h}, level {level or 'default'}, "
+      f"window {win_frac:.2f} of width x{win_gain}, rest x{rest_gain}, noise {sigma}")
