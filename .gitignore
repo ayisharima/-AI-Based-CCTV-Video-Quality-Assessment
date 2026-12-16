@@ -10,3 +10,6 @@ nets/
 *.pem
 *.key
 .env
+samples/
+*.mov
+*.avi
