@@ -2,6 +2,7 @@
 Panel A = diagnostics (scores over time, what was found, camera advice)
 Panel B = original vs corrected frames side by side
 """
+import glob
 import os
 import tempfile
 
@@ -16,6 +17,10 @@ st.caption("v1 skeleton: recorded video only. RTSP comes later.")
 
 up = st.file_uploader("Upload a recorded video", type=["mp4", "avi", "mov", "mkv"])
 every = st.sidebar.slider("Diagnose every N frames", 5, 60, 15)
+routings = sorted(glob.glob("routing*.yaml"))
+routing = st.sidebar.selectbox("Routing table", routings,
+                               index=routings.index("routing.yaml") if "routing.yaml" in routings else 0,
+                               help="Which problems are checked and fixed. routing.yaml is the product setting.")
 
 if up and st.button("Analyse"):
     tmp = tempfile.mkdtemp()
@@ -23,7 +28,7 @@ if up and st.button("Analyse"):
     with open(src, "wb") as f:
         f.write(up.getbuffer())
     with st.spinner("Diagnosing and correcting..."):
-        st.session_state["report"] = process_video(src, os.path.join(tmp, "out"), every)
+        st.session_state["report"] = process_video(src, os.path.join(tmp, "out"), every, routing_path=routing)
         st.session_state["out_dir"] = os.path.join(tmp, "out")
 
 rep = st.session_state.get("report")
@@ -61,5 +66,10 @@ if rep:
         c1.image(os.path.join(fdir, f"orig_{s['frame']:06d}.jpg"), caption="Original")
         c2.image(os.path.join(fdir, f"corr_{s['frame']:06d}.jpg"), caption="Corrected")
         st.write(f"Fixes applied: {s['applied'] or 'none'}  |  skipped (made it worse): {s['skipped'] or 'none'}")
+        if rep.get("video_codec") == "h264":
+            st.video(rep["corrected_video"])
+        else:
+            st.caption("This corrected video was not saved as H.264 (ffmpeg missing?), so it may not "
+                       "play in the browser. Download it instead.")
         with open(rep["corrected_video"], "rb") as f:
             st.download_button("Download corrected video", f, file_name="corrected.mp4")
