@@ -115,6 +115,38 @@ def test_pipeline_end_to_end(tmp_path):
     assert light["mean_after"] < light["mean_before"]          # the fix must actually help here
 
 
+def test_output_writers(tmp_path):
+    """Lossless output (--lossless) must give back exactly the frames written (even sizes;
+    OpenCV's FFV1 writer drops the last row/column of an odd size). The default output must
+    be H.264 when ffmpeg exists (playable in browsers) and must accept odd sizes."""
+    import shutil
+    from pipeline import open_writer
+    even = [textured(seed=i, size=(120, 160)) for i in range(5)]
+    w, path, codec = open_writer(str(tmp_path), 15.0, 160, 120, lossless=True)
+    assert codec == "ffv1" and path.endswith("corrected.avi")
+    for f in even:
+        w.write(f)
+    w.release()
+    cap = cv2.VideoCapture(path)
+    for f in even:
+        ok, back = cap.read()
+        assert ok and np.array_equal(back, f)                               # bit-exact
+    cap.release()
+
+    frames = [textured(seed=i, size=(121, 161)) for i in range(5)]          # odd size on purpose
+    w, path, codec = open_writer(str(tmp_path), 15.0, 161, 121)
+    assert path.endswith("corrected.mp4")
+    assert codec == ("h264" if shutil.which("ffmpeg") else "mp4v")
+    for f in frames:
+        w.write(f)
+    w.release()
+    cap = cv2.VideoCapture(path)
+    ok, back = cap.read()
+    assert ok and back.shape[0] >= 121 and back.shape[1] >= 161             # padded to even if H.264
+    assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == len(frames)
+    cap.release()
+
+
 def test_zerodce_colour_transfer_keeps_the_original_hue():
     from modules.lighting_zerodce import keep_colour
     rng = np.random.default_rng(5)
