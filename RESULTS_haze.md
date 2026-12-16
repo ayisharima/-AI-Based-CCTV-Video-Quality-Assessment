@@ -456,6 +456,19 @@ Quality (fix forced on, medium fake haze, SSIM against the clean clip from frame
 (These clip1 numbers are a little higher than Experiment 3's 0.750 because frames 0-59, the
 fade-in, are left out here; compare the rows with each other.)
 
+Full pipeline on a quiet machine (nothing else running), real clip 1920x1080, fix forced on,
+default H.264 output, three rounds with the runs interleaved:
+
+| Round | Control (no fix) | N = 1 | N = 5 |
+|---|---|---|---|
+| 1 | 43.3 | 111.2 | 67.7 |
+| 2 | 36.9 | 129.4 | 75.0 |
+| 3 | 38.0 | 119.6 | 49.3 |
+| **Median** | **38.0** | **119.6** | **67.7** |
+
+N = 5 was faster than N = 1 in every round. The fix's own cost drops from about +82 to about
++30 ms per 1080p frame. Stability (relative) on the real clip: 1.84 (N = 1), 1.63 (N = 5).
+
 **Up to N = 5 there is no measurable quality loss and the module is 3x faster** (89 -> 30 ms at
 1080p). At N = 10-15 the worst frame with a walking person drops slightly (0.744 -> 0.737),
 which fits a map that is up to 14 frames old around a moving person. The default is still 1;
@@ -463,27 +476,32 @@ changing it is a separate decision.
 
 ## Conclusions (and their limits)
 
-1. **Dark channel dehazing is the best of the three fixes on fake haze**, by a clear margin at
+1. **On the real hazy clip, the haze fix is a visual-clarity enhancement, not a proven
+   detection fix.** It clearly improved the haze measures (dark channel 0.49 -> 0.24,
+   saturation 0.05 -> 0.20) and the look (veil removed, colours back), but it did NOT improve
+   person detection with YOLO: one real person lost, two false boxes added, average confidence
+   down from 0.62 to 0.58 (Experiment 9). That is a small sample (one 34 s clip, about 7 frames
+   with a person that test the fix), so it does not prove the fix hurts detection either; it
+   shows no benefit. The fix should be offered for people watching the video, not as a way to
+   make the detector find more people.
+2. **Dark channel dehazing is the best of the three fixes on fake haze**, by a clear margin at
    medium and heavy, including the held-out clip5. On the real clip it visibly removes the veil.
-2. **Haze is (partly) software-solvable,** unlike backlight: the information is still in the
+3. **Haze is (partly) software-solvable,** unlike backlight: the information is still in the
    picture, only mixed with grey. Where the fog is so thick that t is below 0.25, the fix
    stops (by design), and the far part of the picture stays foggy (clip1 heavy).
-3. **The diagnosis works for clean / medium / heavy** (0% clean, 75-100% medium and heavy,
+4. **The diagnosis works for clean / medium / heavy** (0% clean, 75-100% medium and heavy,
    held-out included; real clip 100%) but **misses mild haze on 3 of 5 clips**. The three-term
    version **flagged an overexposed white room as fog**, and the fix then harmed it (SSIM -0.07,
    Experiment 7). The black level term removes that false alarm without changing any other
    result, but with a thin margin (Experiment 8), and clip5 was no longer unseen when it was
    added.
-4. **At mild haze on bright scenes, the fix that gets switched on is slightly worse than doing
+5. **At mild haze on bright scenes, the fix that gets switched on is slightly worse than doing
    nothing**, and the plain stretch would have been better.
-5. **No fix pulses** (stability 0.42 or lower on the fake clips; on the real clip the higher
+6. **No fix pulses** (stability 0.42 or lower on the fake clips; on the real clip the higher
    ratio is the camera's own small changes made more visible, as the frozen test shows).
-6. **Cost:** about +20 ms per frame at 640 wide, about +65 ms at 1080p on this machine.
+7. **Cost:** about +20 ms per frame at 640 wide, about +65 ms at 1080p on this machine.
    Updating the transmission every 5 frames cuts the module from 89 to 30 ms per 1080p frame
    with no measurable quality loss (Experiment 10).
-7. **The haze fix does not help person detection** on the real clip (Experiment 9): one real
-   person lost, two false boxes added, lower confidence. A clearer picture for people to look
-   at is not the same as a better picture for the detector.
 8. **Limits:** five stock clips with fake haze from the same model DCP assumes (best case for
    DCP), depth faked by image row, no clip with sky (the sky guard is untested), one real hazy
    clip of 34 s with one person walking, no company footage, and no unseen fake-haze clip left
@@ -495,13 +513,38 @@ changing it is a separate decision.
 |---|---|---|
 | Overexposed white room flagged as fog, and the fix harms it | Experiments 2, 7 | fixed by the black-level term (Experiment 8), thin margin |
 | Haze fix loses one real person and adds two false boxes on the real clip | Experiment 9 | open; small sample |
-| Coloured fringes around a moving person after the haze fix | Experiment 9, real clip frame 170 | open: not yet traced (transmission lag or source compression) |
+| Coloured fringes around a moving person after the haze fix | Experiment 9, real clip frame 170 | cause found (see below); fix planned, not built |
 | Mild haze missed on clip1, clip3, clip5 | Experiment 1 | open |
 | DCP slightly worse than no fix on mild bright scenes | Experiment 3, clip2 / clip4 mild | open |
 | DCP darkens the picture (real clip 139 -> 91) | Experiment 6 | open: a mild brightness lift after dehazing could be tested |
 | Real test clip `Clip haze.mp4` is cut off after 34 s | Experiment 6 | needs a complete copy from the source |
 | OpenCV's FFV1 writer drops the last row / column of an odd frame size | `--lossless` | documented in `pipeline.py`; all test clips are even-sized |
 | Timings on this machine vary 2-3x between identical runs | Experiment 4 | report repeated runs, not single numbers |
+
+### Cause of the coloured fringes (real clip, frame 170)
+
+Crop around the moving person (`out/haze/real/fringe_f170.jpg`: original, original with its
+colour boosted 4x, haze fix, haze fix with this frame's own transmission, haze fix N = 5, and
+the two transmission maps). Colour strength = distance from grey in LAB (a, b):
+
+| | Mean | 99th percentile |
+|---|---|---|
+| Original | 5.4 | 26.2 |
+| Haze fix, running-average transmission (as built) | 15.2 | 62.4 |
+| Haze fix, transmission from this frame only | 14.3 | 58.7 |
+| Haze fix, N = 5 | 15.1 | 62.2 |
+
+- The green / purple blotches are **already in the source**: they appear in the original once
+  its colour is boosted. They are compression artefacts (colour stored at lower resolution and
+  smeared around moving objects): colour noise on moving pixels is 8.9 vs 5.1 on still pixels.
+- The dehazing **multiplies every colour difference by 1/t** (about 2.2 here, up to 2.8),
+  which makes them visible.
+- **Transmission lag is a small part of it:** using this frame's own transmission changes the
+  colour noise by only about 6% (15.2 -> 14.3); the two maps differ by 0.02 on average.
+  N = 5 does not make it worse.
+- Planned fix (not built): recover brightness (Y) with the full gain, but clean the colour
+  channels (Cr, Cb) with a guided filter at half resolution (brightness as guide) and cap
+  their gain at about 1.6x instead of 1/t; optionally clean more where the frame moved.
 
 ## Next tests
 
@@ -512,4 +555,5 @@ changing it is a separate decision.
 3. Person detection on the medium / heavy fake clips and on more real hazy clips with more
    people; trace the coloured fringes around moving people.
 4. Whether a brightness lift after dehazing helps the real clip.
-5. Pipeline timing of `update_every` = 5 on a quiet machine, then decide the default.
+5. Build and test the colour-fringe fix (colour measures on moving / still pixels, SSIM on the
+   fake clips must not drop by more than 0.005, ms per frame, before / after crops).
