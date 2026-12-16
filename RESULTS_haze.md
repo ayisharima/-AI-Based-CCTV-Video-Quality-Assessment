@@ -471,8 +471,10 @@ N = 5 was faster than N = 1 in every round. The fix's own cost drops from about 
 
 **Up to N = 5 there is no measurable quality loss and the module is 3x faster** (89 -> 30 ms at
 1080p). At N = 10-15 the worst frame with a walking person drops slightly (0.744 -> 0.737),
-which fits a map that is up to 14 frames old around a moving person. The default is still 1;
-changing it is a separate decision.
+which fits a map that is up to 14 frames old around a moving person.
+
+**The default is now `UPDATE_EVERY = 5`** (changed after the quiet-machine timing above).
+Experiments 1-9 were run with N = 1.
 
 ## Conclusions (and their limits)
 

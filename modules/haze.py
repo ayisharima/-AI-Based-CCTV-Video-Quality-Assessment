@@ -53,7 +53,8 @@ GF_RADIUS = 40                       # guided filter radius at 640 wide
 GF_EPS = 1e-3
 A_SMOOTH = 0.95                      # running averages: 0.95 old + 0.05 new (per frame)
 T_SMOOTH = 0.90
-UPDATE_EVERY = 1                     # estimate A and t only every N-th frame (1 = every frame).
+UPDATE_EVERY = 5                     # estimate A and t only every N-th frame (1 = every frame).
+                                     # 5: 3x faster at 1080p, no measurable quality loss (RESULTS_haze.md, Exp. 10).
                                      # With N > 1 the refined map and the full-size recovery maps
                                      # are reused until the next update; the running averages are
                                      # rescaled so they still react over the same number of seconds.
