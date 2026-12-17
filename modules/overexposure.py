@@ -96,7 +96,7 @@ def exposure_curve(stops, clip_mode="keep"):
 class OverexposureModule(ProblemModule):
     name = "overexposure"
 
-    def __init__(self, clip_mode="keep", target_mean=TARGET_MEAN):
+    def __init__(self, clip_mode="pull", target_mean=TARGET_MEAN):
         self.clip_mode = clip_mode
         self.target_mean = target_mean
         self.reset()
