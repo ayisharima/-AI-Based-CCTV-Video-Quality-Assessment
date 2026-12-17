@@ -15,7 +15,7 @@ Modules (all share the same diagnosis, so only the fix differs):
 
 | Module | Fix |
 |---|---|
-| `haze` | dark channel prior dehazing (He et al.): airlight A from the brightest 0.1% of the dark channel, transmission t = 1 - 0.85 x dark channel(I / A), a "tolerance" guard that leaves pixels close to A (sky, white walls) almost alone, fast guided filter with the current frame as guide, t >= 0.25. A and the rough transmission are slow running averages (observe). Estimation at 320 / 640 wide, recovery at full size. |
+| `haze` | dark channel prior dehazing (He et al.): airlight A from the brightest 0.1% of the dark channel, transmission t = 1 - 0.85 x dark channel(I / A), a "tolerance" guard that leaves pixels close to A (sky, white walls) almost alone, fast guided filter with the current frame as guide, t >= 0.25 (Experiments 1-10; see Experiment 11 for the current defaults). A and the rough transmission are slow running averages (observe). Estimation at 320 / 640 wide, recovery at full size. |
 | `haze_clahe` | rival: CLAHE on the L channel of LAB, effect smoothed over time (as `exposure_clahe`) |
 | `haze_stretch` | rival: plain contrast stretch, each colour channel from its 1st to its 99th percentile, the two points smoothed over time |
 
@@ -476,6 +476,65 @@ which fits a map that is up to 14 frames old around a moving person.
 **The default is now `UPDATE_EVERY = 5`** (changed after the quiet-machine timing above).
 Experiments 1-9 were run with N = 1.
 
+## Experiment 11: less artifact amplification (strength, floor, colour smoothing)
+
+On the real clip the corrected video showed heavy blocky colour noise and coloured smears
+around moving people: the dehazing multiplies the source's compression artefacts by 1/t.
+Three changes to `modules/haze.py`, each a parameter with a default:
+
+| Parameter | Before | Now | What it does |
+|---|---|---|---|
+| `strength` | 1.0 | **0.8** | `out = input + strength x (dehazed - input)` (folded into the recovery maps, so the blend happens before clipping to 0-255; no extra cost) |
+| `t_min` | 0.25 | **0.35** | transmission floor: amplification at most 2.9x instead of 4x |
+| `chroma_sigma` | 0 | **2.5 px** | Gaussian on the a and b channels (LAB) of the result at full size; L (brightness) untouched |
+
+With `strength=1.0, t_min=0.25, chroma_sigma=0` the output is identical to the previous
+version (0 pixel difference over 40 frames). `update_every` stays 5.
+
+Real clip (`Clip haze.mp4`, first 34 s, 1920x1080), fix forced on. Measures every 5th frame
+from lossless runs. Colour noise = fine-grain energy of LAB a + b (|channel - Gaussian blur
+sigma 2|), over the whole frame and on pixels that moved in the last 5 frames. Brightness
+detail = the same on L. Smear = 99th percentile of colour strength in a crop around the
+moving person at frame 170.
+
+| | Dark channel | Saturation | Contrast spread | Colour noise, all | Colour noise, moving | Smear (f170) | Brightness detail | L RMS contrast |
+|---|---|---|---|---|---|---|---|---|
+| original | 0.485 | 0.047 | 0.334 | 0.449 | 0.647 | 26.2 | 1.124 | 25.7 |
+| previous fix | 0.236 | 0.204 | 0.522 | 1.104 | 1.643 | 62.2 | 1.921 | 42.5 |
+| **new fix** | 0.288 | 0.153 | 0.484 | **0.505** | **0.663** | 56.6 | 1.776 | 38.6 |
+
+Speed and flicker: full pipeline, 1080p, default H.264 output, three interleaved rounds
+(ms per frame; stability ratio plain / relative, the same in every round):
+
+| | Round 1 | Round 2 | Round 3 | Median | Stability |
+|---|---|---|---|---|---|
+| control (no fix) | 28.0 | 37.1 | 33.6 | 33.6 | 0.66 / 0.47 |
+| previous fix | 57.4 | 66.2 | 63.7 | 63.7 | 1.39 / 1.63 |
+| **new fix** | 96.8 | 98.2 | 103.9 | **98.2** | **1.24 / 1.28** |
+
+Full-resolution frames (original / previous / new): `out/haze/real/v3_f0060.jpg`,
+`v3_f0255.jpg`, `v3_f0450.jpg`; person crop at frame 170: `v3_f0170_person_crop.jpg`.
+
+### Findings
+
+- **The fine colour noise is gone**: -54% over the whole frame and -60% on moving pixels,
+  back to within 12% (all) and 2% (moving) of the original's own level.
+- **The large coloured smears around moving people are only slightly reduced** (-9% at frame
+  170): they are tens of pixels wide, far wider than a 2.5 px blur. They are still clearly
+  visible beside the person's legs.
+- **The blocky brightness pattern from compression is not reduced** by the colour smoothing
+  (it is in L, which is kept sharp on purpose); the lower floor and strength make it a little
+  less strong.
+- **Clarity lost:** the new fix keeps about 79% of the previous fix's haze removal (dark
+  channel), 68% of its saturation gain, 80% of its contrast gain and 82% of its brightness-
+  detail gain (7.5% less fine detail than the previous fix). By eye: slightly lighter and a
+  little less contrasty, colours a little paler, text overlays still sharp.
+- **Flicker is lower** (relative stability 1.63 -> 1.28), still just above the 1.2 target on
+  this clip (Experiment 6: the camera's own changes made more visible).
+- **Cost:** +35 ms per 1080p frame over the previous fix (fix total about +65 ms over the
+  control). Timed alone, the colour step is about 20 ms: LAB conversion both ways 7 ms,
+  splitting and merging the channels 7 ms, the two blurs 6 ms. Not cheap.
+
 ## Conclusions (and their limits)
 
 1. **On the real hazy clip, the haze fix is a visual-clarity enhancement, not a proven
@@ -502,6 +561,8 @@ Experiments 1-9 were run with N = 1.
 6. **No fix pulses** (stability 0.42 or lower on the fake clips; on the real clip the higher
    ratio is the camera's own small changes made more visible, as the frozen test shows).
 7. **Cost:** about +20 ms per frame at 640 wide, about +65 ms at 1080p on this machine.
+   With the artefact settings of Experiment 11 the fix costs about +65 ms at 1080p even with
+   `update_every` = 5; the colour smoothing alone is about 20 ms.
    Updating the transmission every 5 frames cuts the module from 89 to 30 ms per 1080p frame
    with no measurable quality loss (Experiment 10).
 8. **Limits:** five stock clips with fake haze from the same model DCP assumes (best case for
@@ -515,7 +576,8 @@ Experiments 1-9 were run with N = 1.
 |---|---|---|
 | Overexposed white room flagged as fog, and the fix harms it | Experiments 2, 7 | fixed by the black-level term (Experiment 8), thin margin |
 | Haze fix loses one real person and adds two false boxes on the real clip | Experiment 9 | open; small sample |
-| Coloured fringes around a moving person after the haze fix | Experiment 9, real clip frame 170 | cause found (see below); fix planned, not built |
+| Coloured fringes around a moving person after the haze fix | Experiments 9, 11 | fine colour noise fixed (Experiment 11); wide smears only 9% smaller, still visible |
+| Blocky brightness pattern from compression is amplified | Experiment 11 | open: colour smoothing does not touch L |
 | Mild haze missed on clip1, clip3, clip5 | Experiment 1 | open |
 | DCP slightly worse than no fix on mild bright scenes | Experiment 3, clip2 / clip4 mild | open |
 | DCP darkens the picture (real clip 139 -> 91) | Experiment 6 | open: a mild brightness lift after dehazing could be tested |

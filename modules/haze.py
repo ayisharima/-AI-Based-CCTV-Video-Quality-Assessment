@@ -20,7 +20,15 @@ Fix = dark channel prior dehazing (He, Sun, Tang 2009), with:
     no halos or ghost outlines. Fast version (He & Sun 2015): coefficients on the 320-wide
     grid, applied to the 640-wide guide. Plain boxFilter code, no opencv-contrib needed
   - t >= T_MIN so noise is multiplied by at most 1 / T_MIN
+  - STRENGTH: only part of the way to the fully dehazed frame,
+    out = input + STRENGTH * (dehazed - input)
+  - CHROMA_SIGMA: the colour channels (a, b in LAB) of the result are Gaussian-smoothed,
+    the brightness channel (L) is kept sharp
 Estimation runs on a frame scaled to 640 wide; the recovery runs at full size.
+Why the last three: dehazing multiplies every difference from the airlight by 1/t, including
+the blocky colour noise and colour smears of the source's compression (worst around moving
+people). A higher floor, a partial blend and colour-only smoothing keep those down while the
+brightness detail stays sharp (RESULTS_haze.md, Experiment 11).
 
 Stability: A and the rough transmission map are SLOW running averages kept in observe()
 (on a 320-wide grid). correct() only reads them, so the skip-rule test calls do not change
@@ -48,7 +56,9 @@ STATE_W = 320                        # running-average grid for the rough transm
 PATCH = 15                           # dark-channel patch at 640 wide (He et al.)
 OMEGA = 0.85                         # keep a little haze on far objects (He uses 0.95)
 TOLERANCE_K = 35.0                   # grey levels: pixels this close to A are left almost alone
-T_MIN = 0.25
+T_MIN = 0.35                         # was 0.25: at most 1 / 0.35 = 2.9x amplification
+STRENGTH = 0.8                       # 1.0 = fully dehazed, 0.0 = no change
+CHROMA_SIGMA = 2.5                   # px, Gaussian on LAB a and b of the result (0 = off)
 GF_RADIUS = 40                       # guided filter radius at 640 wide
 GF_EPS = 1e-3
 A_SMOOTH = 0.95                      # running averages: 0.95 old + 0.05 new (per frame)
@@ -136,8 +146,11 @@ def estimate_airlight(img, dc):
 class HazeModule(ProblemModule):
     name = "haze"
 
-    def __init__(self, update_every=UPDATE_EVERY):
+    def __init__(self, update_every=UPDATE_EVERY, strength=STRENGTH, t_min=T_MIN, chroma_sigma=CHROMA_SIGMA):
         self.update_every = max(1, int(update_every))
+        self.strength = float(np.clip(strength, 0.0, 1.0))
+        self.t_min = float(t_min)
+        self.chroma_sigma = float(chroma_sigma)
         self.reset()
 
     def reset(self):
@@ -180,7 +193,7 @@ class HazeModule(ProblemModule):
         })
 
     def transmission(self, frame):
-        """Refined transmission at WORK_W (float32, T_MIN..1), and the airlight."""
+        """Refined transmission at WORK_W (float32, t_min..1), and the airlight."""
         if self._t is None:
             self.observe(frame)
         work = _resize_w(frame, WORK_W)
@@ -191,14 +204,17 @@ class HazeModule(ProblemModule):
         t = np.minimum(np.maximum(TOLERANCE_K / np.maximum(dist, 1.0), 1.0) * self._t, 1.0)
         radius = max(1, GF_RADIUS * ws // WORK_W)
         t = fast_guided_filter(gray, t.astype(np.float32), radius, GF_EPS)
-        return np.clip(t, T_MIN, 1.0), self._A
+        return np.clip(t, self.t_min, 1.0), self._A
 
     def _maps(self, frame):
         t, a = self.transmission(frame)
         h, w = frame.shape[:2]
         s = (1.0 / t).astype(np.float32)
-        scale = cv2.resize(cv2.merge([s, s, s]), (w, h), interpolation=cv2.INTER_LINEAR)
-        offset = cv2.resize((s[..., None] - 1.0) * a.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+        # strength folded into the maps: input + k * (I*s - A*(s-1) - input) = I*(1 + k*(s-1)) - k*A*(s-1)
+        k = self.strength
+        sk = 1.0 + k * (s - 1.0)
+        scale = cv2.resize(cv2.merge([sk, sk, sk]), (w, h), interpolation=cv2.INTER_LINEAR)
+        offset = cv2.resize(k * (s[..., None] - 1.0) * a.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
         return scale, offset
 
     def correct(self, frame):
@@ -214,4 +230,10 @@ class HazeModule(ProblemModule):
         else:
             scale, offset = self._maps(frame)
         out = cv2.multiply(frame, scale, dtype=cv2.CV_32F)
-        return cv2.subtract(out, offset, dtype=cv2.CV_8U)
+        out = cv2.subtract(out, offset, dtype=cv2.CV_8U)
+        if self.chroma_sigma > 0:                   # smooth colour only, keep brightness sharp
+            l, a, b = cv2.split(cv2.cvtColor(out, cv2.COLOR_BGR2LAB))
+            a = cv2.GaussianBlur(a, (0, 0), self.chroma_sigma)
+            b = cv2.GaussianBlur(b, (0, 0), self.chroma_sigma)
+            out = cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+        return out
