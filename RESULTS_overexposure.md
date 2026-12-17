@@ -193,6 +193,11 @@ for a clean clip.
 - **Best case:** the test clips were made by exactly the forward version of "pull"'s curve, so
   its lead over gamma and Reinhard is partly built in. A real camera has its own tone curve,
   auto-exposure and compression; a real overexposed clip may not invert this cleanly.
+- **Why SSIM favours pulling down:** in the simulated clips the original still had real detail
+  (walls, floor, window) where the simulation clipped it to white, at a darker value. Darkening
+  the clipped area therefore moves it toward its true value, and the metric rewards it. On real
+  overexposure the clipped area has no true value to move toward: pulling it down only turns
+  white into flat grey. Part of pull's SSIM advantage would not carry over to real footage.
 
 Before / after frames, hard level (clean / overexposed / keep / pull / gamma / reinhard):
 `out/over/montage_clip1_hard.jpg`, `..._clip2_hard.jpg`, `..._clip3_hard.jpg`, `..._clip4_hard.jpg`.
