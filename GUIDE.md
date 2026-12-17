@@ -248,7 +248,7 @@ The whole point of the module interface: **a neural model is just a different `c
 - **Storage layout:** `data/clips/` (originals, never edited), `data/frames/<problem>/good|bad` (labelled frames), `data/results/` (outputs). Keep the originals untouched; the system must never silently replace evidence with generated pixels.
 - **Compression matters:** a fake test clip written as MP4 lost most of its added noise, so noise detection is weaker on compressed video. Always calibrate on footage as it really arrives.
 - **Applying fixes to a video:** `python pipeline.py clip.mp4 out` (one clip) or `python run_batch.py clips batch_out` (all clips, one CSV). Output keeps the original size and frame rate. Audio is not copied (CCTV usually has none).
-- **Browser playback:** OpenCV's `mp4v` file may not play in a browser. Convert with `ffmpeg -i corrected.mp4 -vcodec libx264 -pix_fmt yuv420p corrected_h264.mp4`.
+- **Browser playback:** `corrected.mp4` is saved as H.264 (yuv420p, faststart) through ffmpeg, so it plays in browsers and in the dashboard. Without ffmpeg on the PATH the pipeline falls back to OpenCV's `mp4v`, which may not play in a browser; `report.json` field `video_codec` says which was used. `--lossless` saves FFV1 `.avi` for detection tests (does not play in browsers).
 - **Speed at real resolution:** the measured ~11 ms per frame was at 480x480. A 1080p frame has about 9 times as many pixels, so measure on real clips. For a 25 FPS stream the whole pipeline has about 40 ms per frame.
 
 ---
