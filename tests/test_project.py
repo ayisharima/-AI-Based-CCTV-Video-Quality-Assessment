@@ -207,7 +207,7 @@ def _zerodce_ready():
         import torch  # noqa: F401
         from modules.lighting_zerodce import WEIGHTS
         return os.path.exists(WEIGHTS)
-    except ImportError:
+    except (ImportError, OSError):     # OSError: torch installed but its DLLs blocked (e.g. Windows Application Control)
         return False
 
 
