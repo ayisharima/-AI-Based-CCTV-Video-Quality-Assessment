@@ -63,6 +63,7 @@ Three ideas to remember:
 
 1. **A frame is a NumPy array of numbers.** *Diagnose* measures them (brightness is `frame.mean()`), *correct* changes them.
 2. **`routing.yaml` is the control panel.** One row per researched problem: which module, which threshold, what order, and what camera advice to show when software cannot fix it.
+   Only `window_backlight` uses `warn_only` (diagnosed and shown with its advice, never corrected) so far; dust, reflections and clipped overexposure still need a diagnose module.
 3. **Every module has the same interface** (`reset`, `observe`, `diagnose`, `correct`), so three people can work in parallel without breaking each other.
 
 ---

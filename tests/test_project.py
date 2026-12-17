@@ -93,6 +93,8 @@ def test_routing_table_is_complete_and_consistent():
     for r in rows:
         if r["status"] == "implemented":
             assert r["module"] in REGISTRY and 0 < r["threshold"] <= 1 and isinstance(r["order"], int)
+        if r["status"] == "warn_only":
+            assert r["module"] in REGISTRY and 0 < r["threshold"] <= 1
     orders = {r["id"]: r["order"] for r in rows if r["status"] == "implemented"}
     assert orders["grain"] < orders["poor_indoor_light"]      # denoise BEFORE brightening
 
@@ -113,6 +115,46 @@ def test_pipeline_end_to_end(tmp_path):
         assert all(0.0 <= v <= 1.0 for v in s["scores_after"].values())
     light = [x for x in rep["summary"] if x["id"] == "poor_indoor_light"][0]
     assert light["mean_after"] < light["mean_before"]          # the fix must actually help here
+
+
+def test_warn_only_rows_are_diagnosed_but_never_corrected(tmp_path):
+    """A warn_only row must produce a warning on a backlit video, and the corrected video
+    must be exactly the same as when that row is only 'planned'."""
+    import yaml
+    base = cv2.resize(textured(3), (160, 120)).astype(np.float32)
+    frame = np.clip(base * 0.15, 0, 255)                          # dark room
+    frame[:, :70] = np.clip(base[:, :70] * 2.5 + 60, 0, 255)       # bright window on the left
+    src = str(tmp_path / "backlit.mp4")
+    w = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 15, (160, 120))
+    for _ in range(40):
+        w.write(frame.astype(np.uint8))
+    w.release()
+    reps = {}
+    for status in ("warn_only", "planned"):
+        rows = load_routing(ROUTING)
+        for r in rows:
+            if r["id"] == "window_backlight":
+                r["status"] = status
+        path = str(tmp_path / f"routing_{status}.yaml")
+        with open(path, "w") as f:
+            yaml.safe_dump({"rows": rows}, f)
+        reps[status] = process_video(src, str(tmp_path / status), sample_every=5, routing_path=path, lossless=True)
+    warn = reps["warn_only"]["warnings_summary"]
+    assert [x["id"] for x in warn] == ["window_backlight"] and warn[0]["active_share"] > 0
+    assert reps["planned"]["warnings_summary"] == []
+    caps = [cv2.VideoCapture(reps[k]["corrected_video"]) for k in ("warn_only", "planned")]
+    n = 0
+    while True:
+        (ok1, f1), (ok2, f2) = caps[0].read(), caps[1].read()
+        if not (ok1 and ok2):
+            break
+        assert np.array_equal(f1, f2)                              # never corrected
+        n += 1
+    assert n == 40
+    for k in ("samples",):
+        a = [{x: v for x, v in s.items() if x not in ("warn_scores", "warn_details", "warnings")} for s in reps["warn_only"][k]]
+        b = [{x: v for x, v in s.items() if x not in ("warn_scores", "warn_details", "warnings")} for s in reps["planned"][k]]
+        assert a == b                                              # all old fields unchanged
 
 
 def test_output_writers(tmp_path):

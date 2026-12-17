@@ -16,6 +16,8 @@ Stability rules built in (all explained in GUIDE.md):
   - modules keep slow running state through observe() (no brightness pulsing)
   - skip rule: a fix that makes its own score worse is not applied
   - regressions: after the whole chain, any score that got clearly worse is reported
+  - warn_only rows: diagnosed (same smoothing and hysteresis) and reported with their camera
+    advice, but never corrected; they add new report fields and change nothing else
 """
 import json
 import os
@@ -110,7 +112,8 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
     rows = load_routing(routing_path)
     active_rows = sorted([r for r in rows if r["status"] == "implemented"],
                          key=lambda r: r["order"])
-    for r in active_rows:
+    warn_rows = [r for r in rows if r["status"] == "warn_only"]          # diagnose + advise only
+    for r in active_rows + warn_rows:
         REGISTRY[r["module"]].reset()
     os.makedirs(os.path.join(out_dir, "frames"), exist_ok=True)
 
@@ -125,6 +128,7 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
     samples = []
     target = {r["id"]: 0.0 for r in active_rows}     # 1.0 = fix wanted, 0.0 = not wanted
     weight = {r["id"]: 0.0 for r in active_rows}     # how strongly the fix is blended in right now
+    w_smoothed, w_state, w_streak = {}, {r["id"]: False for r in warn_rows}, {r["id"]: 0 for r in warn_rows}
     bright_in, bright_out = [], []
     idx, t_start = 0, time.time()
 
@@ -132,7 +136,7 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
         ok, frame = cap.read()
         if not ok:
             break
-        for r in active_rows:                       # cheap per-frame memory update
+        for r in active_rows + warn_rows:           # cheap per-frame memory update
             REGISTRY[r["module"]].observe(frame)
 
         if idx % sample_every == 0:
@@ -154,6 +158,24 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
                         state[rid] = True
                 scores[rid] = round(s, 3)
                 details[rid] = d.details
+
+            # --- WARN-ONLY rows: diagnosed on the original frame, never corrected ---
+            warn_scores, warn_details = {}, {}
+            for r in warn_rows:
+                rid = r["id"]
+                d = REGISTRY[r["module"]].diagnose(frame)
+                prev = w_smoothed.get(rid, d.score)
+                w_smoothed[rid] = EMA_ALPHA * d.score + (1 - EMA_ALPHA) * prev
+                s = w_smoothed[rid]
+                if w_state[rid]:
+                    if s < r["threshold"] * OFF_RATIO:
+                        w_state[rid], w_streak[rid] = False, 0
+                else:
+                    w_streak[rid] = w_streak[rid] + 1 if s >= r["threshold"] else 0
+                    if w_streak[rid] >= MIN_SAMPLES_ON:
+                        w_state[rid] = True
+                warn_scores[rid] = round(s, 3)
+                warn_details[rid] = d.details
 
             # --- ROUTE: which fixes are switched on ---
             to_apply = [r for r in active_rows if state[r["id"]]]
@@ -183,6 +205,8 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
                 "frame": idx, "time_s": round(idx / fps, 2),
                 "scores": scores, "scores_after": after, "details": details,
                 "applied": kept, "skipped": skipped, "regressions": regressions,
+                "warn_scores": warn_scores, "warn_details": warn_details,
+                "warnings": [r["id"] for r in warn_rows if w_state[r["id"]]],
             })
 
         # --- CORRECT every frame with the currently active fixes ---
@@ -214,6 +238,17 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
                             "mean_after": round(sum(s["scores_after"][r["id"]] for s in samples) / n, 3),
                             "advice": r["camera_fix"]})
 
+    warnings_summary = []
+    for r in warn_rows:
+        if samples:
+            n = len(samples)
+            warnings_summary.append({
+                "id": r["id"], "problem": r["problem"],
+                "flagged_share": round(sum(1 for s in samples if s["warn_scores"][r["id"]] >= r["threshold"]) / n, 2),
+                "active_share": round(sum(1 for s in samples if r["id"] in s["warnings"]) / n, 2),
+                "mean_score": round(sum(s["warn_scores"][r["id"]] for s in samples) / n, 3),
+                "advice": r["camera_fix"]})
+
     jump_in, jump_out = _mean_jump(bright_in), _mean_jump(bright_out)
     # RELATIVE version (log brightness): a fix that brightens by a FIXED curve scores about
     # 1 or lower even when it brightens a lot; only a fix whose strength moves around
@@ -229,6 +264,7 @@ def process_video(src, out_dir, sample_every=15, routing_path="routing.yaml", lo
         "speed": {"ms_per_frame": round(1000 * elapsed / max(idx, 1), 1)},
         "samples": samples, "summary": summary, "corrected_video": out_path,
         "video_codec": codec,
+        "warnings_summary": warnings_summary,
     }
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump(report, f, indent=2)

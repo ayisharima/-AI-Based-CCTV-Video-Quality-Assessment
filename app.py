@@ -11,6 +11,9 @@ import streamlit as st
 
 from pipeline import process_video
 
+# Extra label shown with a warning, per routing row id.
+WARNING_NOTES = {"window_backlight": "experimental: tuned on simulated clips, may miss real backlight"}
+
 st.set_page_config(page_title="CCTV Diagnosis & Enhancement", layout="wide")
 st.title("CCTV Stream Diagnosis & Enhancement")
 st.caption("v1 skeleton: recorded video only. RTSP comes later.")
@@ -56,6 +59,14 @@ if rep:
         st.write("**Share of sampled frames where each problem was found**")
         st.dataframe(pd.DataFrame(rep["summary"]), use_container_width=True)
         st.caption("Advice is shown for problems that software cannot fully fix.")
+        st.write("**Camera problems software cannot fix** (shown, never corrected)")
+        found = [w for w in rep.get("warnings_summary", []) if w["active_share"] > 0]
+        for w in found:
+            note = WARNING_NOTES.get(w["id"])
+            st.warning(f"{w['problem']} found in {w['active_share']:.0%} of samples. Not corrected. "
+                       f"Camera fix: {w['advice']}" + (f"  \n_{note}_" if note else ""))
+        if not found:
+            st.success("None found by the current (experimental) detectors.")
 
     with right:
         st.subheader("Panel B: Original vs corrected")
@@ -66,6 +77,7 @@ if rep:
         c1.image(os.path.join(fdir, f"orig_{s['frame']:06d}.jpg"), caption="Original")
         c2.image(os.path.join(fdir, f"corr_{s['frame']:06d}.jpg"), caption="Corrected")
         st.write(f"Fixes applied: {s['applied'] or 'none'}  |  skipped (made it worse): {s['skipped'] or 'none'}")
+        st.write(f"Warnings at this sample: {s.get('warnings') or 'none'}")
         if rep.get("video_codec") == "h264":
             st.video(rep["corrected_video"])
         else:
