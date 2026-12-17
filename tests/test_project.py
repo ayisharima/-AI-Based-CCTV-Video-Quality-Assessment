@@ -189,6 +189,55 @@ def test_output_writers(tmp_path):
     cap.release()
 
 
+
+def _overexpose(img, stops):
+    """Same as make_overexposed_clip.py: sRGB -> linear -> x 2^stops -> sRGB, clipped."""
+    x = np.arange(256) / 255.0
+    lin = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4) * 2.0 ** stops
+    srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(np.minimum(lin, 1.0), 1 / 2.4) - 0.055)
+    return cv2.LUT(img, np.clip(np.round(srgb * 255), 0, 255).astype(np.uint8))
+
+
+OVER_FIXES = ["overexposure", "overexposure_pull", "overexposure_gamma", "overexposure_reinhard"]
+
+
+def test_overexposure_score_and_details():
+    normal = [cv2.resize(i, (320, 240)) for i in IMAGES]
+    over = [_overexpose(i, 2.0) for i in normal]
+    assert avg_score("overexposure", normal) < 0.1
+    assert avg_score("overexposure", over) >= 0.5
+    d = REGISTRY["overexposure"].diagnose(over[0]).details
+    for k in ("near_white_share", "mean_brightness", "contrast_spread", "clipped_share", "white_out_share"):
+        assert k in d, k
+    assert d["clipped_share"] > 0.05 and d["white_out_share"] <= d["clipped_share"]
+    dark_backlit = (normal[0] * 0.3).astype(np.uint8)
+    dark_backlit[:, :64] = 255                                       # white window (20%), dark room
+    assert REGISTRY["overexposure"].diagnose(dark_backlit).score == 0.0
+
+
+@pytest.mark.parametrize("name", OVER_FIXES)
+def test_overexposure_fixes_darken_and_keep_size(name):
+    m = REGISTRY[name]
+    m.reset()
+    frame = _overexpose(cv2.resize(IMAGES[1], (320, 240)), 2.0)
+    for _ in range(5):
+        m.observe(frame)
+    out = m.correct(frame)
+    assert out.shape == frame.shape and out.dtype == np.uint8
+    assert out.mean() < frame.mean() - 10
+    assert np.array_equal(m.correct(frame), out)                   # correct() does not change the state
+    lut = m._lut
+    assert np.all(np.diff(lut.astype(int)) >= 0)                   # the curve never reverses
+
+
+def test_overexposure_clip_modes():
+    from modules.overexposure import exposure_curve, CLIP_OUT, CLIPPED
+    keep, pull = exposure_curve(1.5, "keep"), exposure_curve(1.5, "pull")
+    assert keep[CLIPPED] == keep[255] == CLIP_OUT                  # clipped white kept bright
+    assert pull[255] < 200                                         # pulled down with the rest
+    assert np.array_equal(keep[:150], pull[:150])                  # below the knee they are the same
+    assert np.array_equal(exposure_curve(0.0), np.arange(256))    # 0 stops = unchanged
+
 def test_zerodce_colour_transfer_keeps_the_original_hue():
     from modules.lighting_zerodce import keep_colour
     rng = np.random.default_rng(5)
