@@ -12,7 +12,22 @@ import streamlit as st
 from pipeline import process_video
 
 # Extra label shown with a warning, per routing row id.
-WARNING_NOTES = {"window_backlight": "experimental: tuned on simulated clips, may miss real backlight"}
+WARNING_NOTES = {"window_backlight": "experimental: tuned on simulated clips, may miss real backlight",
+                 "direct_sunlight": "experimental: tuned on simulated clips"}
+
+
+def clipped_text(rep, rid):
+    """For an overexposure warning: how much of the picture is clipped, averaged over the
+    samples where the warning was on. Empty if the row reports no clipped share."""
+    d = [s["warn_details"][rid] for s in rep["samples"]
+         if rid in s.get("warnings", []) and "clipped_share" in s["warn_details"].get(rid, {})]
+    if not d:
+        return ""
+    white = sum(x["white_out_share"] for x in d) / len(d)
+    clipped = sum(x["clipped_share"] for x in d) / len(d)
+    return (f"  \n{white:.0%} of the picture is clipped white and cannot be recovered "
+            f"({clipped:.0%} has at least one colour channel clipped).")
+
 
 st.set_page_config(page_title="CCTV Diagnosis & Enhancement", layout="wide")
 st.title("CCTV Stream Diagnosis & Enhancement")
@@ -64,7 +79,8 @@ if rep:
         for w in found:
             note = WARNING_NOTES.get(w["id"])
             st.warning(f"{w['problem']} found in {w['active_share']:.0%} of samples. Not corrected. "
-                       f"Camera fix: {w['advice']}" + (f"  \n_{note}_" if note else ""))
+                       f"Camera fix: {w['advice']}" + clipped_text(rep, w["id"])
+                       + (f"  \n_{note}_" if note else ""))
         if not found:
             st.success("None found by the current (experimental) detectors.")
 

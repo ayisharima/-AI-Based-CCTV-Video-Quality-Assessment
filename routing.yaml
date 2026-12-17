@@ -14,7 +14,7 @@ rows:
   - {id: low_resolution,   problem: "Low resolution",           family: B, module: null, status: planned, camera_fix: "Raise stream resolution or bitrate"}
   - {id: uneven_lighting,  problem: "Uneven lighting",          family: C, module: null, status: planned, camera_fix: "Rebalance lights; enable WDR"}
   - {id: cloudy_scene,     problem: "Cloudy / hazy scene",      family: C, module: null, status: planned, camera_fix: "Enable camera defog mode"}
-  - {id: direct_sunlight,  problem: "Direct sunlight",          family: D, module: null, status: planned, camera_fix: "Enable WDR; reposition camera"}
+  - {id: direct_sunlight,  problem: "Direct sunlight",          family: D, module: overexposure, threshold: 0.50, status: warn_only, camera_fix: "Enable WDR; reposition camera"}
   - {id: window_backlight, problem: "Window backlighting",      family: D, module: exposure,  threshold: 0.40, status: warn_only, camera_fix: "Enable backlight compensation / WDR"}
   - {id: vehicle_glare,    problem: "Vehicle light glare at night", family: D, module: null, status: planned, camera_fix: "Enable WDR; shield the lens"}
   - {id: fog,              problem: "Fog",                      family: E, module: null, status: planned, camera_fix: "Enable camera defog mode"}

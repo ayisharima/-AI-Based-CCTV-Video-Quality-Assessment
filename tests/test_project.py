@@ -139,9 +139,10 @@ def test_warn_only_rows_are_diagnosed_but_never_corrected(tmp_path):
         with open(path, "w") as f:
             yaml.safe_dump({"rows": rows}, f)
         reps[status] = process_video(src, str(tmp_path / status), sample_every=5, routing_path=path, lossless=True)
-    warn = reps["warn_only"]["warnings_summary"]
-    assert [x["id"] for x in warn] == ["window_backlight"] and warn[0]["active_share"] > 0
-    assert reps["planned"]["warnings_summary"] == []
+    warn = {x["id"]: x for x in reps["warn_only"]["warnings_summary"]}
+    assert warn["window_backlight"]["active_share"] > 0
+    assert warn.get("direct_sunlight", {"active_share": 0})["active_share"] == 0   # backlight is not overexposure
+    assert "window_backlight" not in [x["id"] for x in reps["planned"]["warnings_summary"]]
     caps = [cv2.VideoCapture(reps[k]["corrected_video"]) for k in ("warn_only", "planned")]
     n = 0
     while True:
