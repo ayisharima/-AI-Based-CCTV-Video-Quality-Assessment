@@ -38,9 +38,21 @@ class NoiseModule(ProblemModule):
 
     def reset(self):
         self._buf = deque(maxlen=BUFFER)
+        self._sum = None          # running sum of the frames in _buf (float32: exact for whole numbers)
+        self._idle = 0            # frames since correct() was last called
 
     def observe(self, frame):
+        if self._buf and self._buf[0].shape != frame.shape:      # new video size: start again
+            self._buf.clear()
+            self._sum = None
+        if self._sum is not None and self._idle >= BUFFER:      # fix not in use: stop the sum, so
+            self._sum = None                                     # observe() stays a plain copy
+        if self._sum is not None and len(self._buf) == BUFFER:   # the oldest frame drops out
+            cv2.subtract(self._sum, self._buf[0], dst=self._sum, dtype=cv2.CV_32F)
         self._buf.append(frame.copy())
+        if self._sum is not None:
+            cv2.add(self._sum, frame, dst=self._sum, dtype=cv2.CV_32F)
+        self._idle += 1
 
     def diagnose(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float64)
@@ -59,7 +71,12 @@ class NoiseModule(ProblemModule):
     def correct(self, frame):
         if len(self._buf) < 3:
             return cv2.fastNlMeansDenoisingColored(frame, None, 6, 6, 7, 21)
-        mean = np.stack(self._buf).astype(np.float32).mean(axis=0)
+        if self._sum is None:                                    # (re)build the running sum on first use
+            self._sum = np.zeros(frame.shape, np.float32)
+            for f in self._buf:
+                cv2.add(self._sum, f, dst=self._sum, dtype=cv2.CV_32F)
+        self._idle = 0
+        mean = self._sum / np.float32(len(self._buf))             # running sum: no 5-frame stack per call
         f32 = frame.astype(np.float32)
         diff = np.abs(cv2.cvtColor(f32, cv2.COLOR_BGR2GRAY) - cv2.cvtColor(mean, cv2.COLOR_BGR2GRAY))
         d = cv2.blur(diff, (7, 7))                               # blur: noise averages out, motion stays

@@ -65,6 +65,23 @@ def test_correct_keeps_size_and_type(name):
     assert out.shape == frame.shape and out.dtype == np.uint8
 
 
+
+def test_noise_running_sum_matches_the_frames_in_memory():
+    """The running sum (kept only while the fix is used) must always equal the plain sum of
+    the frames in memory, also after the fix was idle for a while."""
+    from modules.noise import NoiseModule
+    rng = np.random.default_rng(7)
+    m = NoiseModule()
+    for i in range(30):
+        m.observe(rng.integers(0, 256, (24, 32, 3)).astype(np.uint8))
+        if i in (3, 4, 5, 20, 21, 29):                            # used, idle for 14 frames, used again
+            m.correct(m._buf[-1])
+            assert np.array_equal(m._sum, np.stack(m._buf).astype(np.float32).sum(axis=0))
+    assert m._sum is not None
+    for _ in range(8):                                            # idle: the sum is dropped, observe stays cheap
+        m.observe(rng.integers(0, 256, (24, 32, 3)).astype(np.uint8))
+    assert m._sum is None
+
 def test_lighting_fix_brightens_a_dark_frame():
     m = REGISTRY["lighting"]
     m.reset()
