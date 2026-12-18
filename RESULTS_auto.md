@@ -173,7 +173,7 @@ old / new / old error x4 / new error x4); hard-grain SSIM within 0.01 of 0.790 (
 worst 1% around people at or below 9.8 (7.2). The background is denoised exactly as before; all of
 the change is around moving things. clip5 (camera flicker) is damaged less: clean 0.970 -> 0.992,
 and on mild grain PSNR now rises (old 33.8, new 35.7, no fix 35.0). No slowdown could be measured
-(busy machine; quiet-machine timing still to do).
+(busy machine; see Experiment 6 for timing).
 
 ## Experiment 5: grain threshold 0.25 vs 0.30
 
@@ -239,6 +239,53 @@ switches lighting on (backlit hard clip1 98%, clip3 95%, real `clip new.mp4` 94%
 - The room itself gains far more (+31 to +55 grey levels). Frames: `out/auto/window/clip_new.jpg`,
   `backlit_hard_clip1.jpg`, `backlit_hard_clip3.jpg`.
 
+## Experiment 6: speed of the noise fix
+
+Two changes, each its own commit:
+
+1. **Running sum** (`49c25e3`): the 5-frame total is kept up to date instead of being rebuilt every
+   frame. Output identical. It is dropped after 5 frames without a correction, so the cost while
+   the fix is off is unchanged.
+2. **OpenCV calls instead of numpy** (`37cc9cb`) for the mean, the motion weights and the blend.
+   Output within 2 grey levels (mean 0.4), because results are now rounded instead of cut off.
+
+Rejected: running the motion test on a smaller copy. At 640 wide it saved almost nothing; at 1080p
+(motion test at 640 wide) the worst 1% error around people on clean clips doubled (clip2 3.3 -> 6.7,
+clip5 3.4 -> 6.2), i.e. the ghosting came back. Skipped: the start-up path (fewer than 3 frames
+buffered), which was used in 0 of 623 corrections in pipeline runs.
+
+Module time per frame (observe + correct, clip1 hard grain, 1080p = upscaled frames), interleaved
+repeats, median of 10 rounds:
+
+| Version | 640x360 | 1920x1080 |
+|---|---|---|
+| before | 33.2 ms | 286 ms |
+| + running sum | 24.3 ms | 168 ms |
+| + OpenCV (final) | 6.4 ms | 65 ms |
+| **speed-up** | **about 5x** | **about 4.4x** |
+
+**The machine was busy** (CPU load 5-100% before the runs, 16-48% after; VS Code, Chrome and a VPN
+client running) and every version ran slower than in earlier sessions (the "before" time at 640 was
+17.5 ms then). Two runs gave the same ratios, so quote the ratios, not the milliseconds. Pipeline
+times from the re-run below were not interleaved and are not reliable either.
+
+Re-run of the noise-alone set with the final code (mean of clips 1-5; before = Experiment 4 code):
+
+| Set | Run | SSIM | Error around people | Worst 1% | Background | Fix on |
+|---|---|---|---|---|---|---|
+| clean | forced | 0.997 -> 0.997 | 0.41 -> 0.37 | 4.1 -> 4.0 | 0.41 -> 0.40 | - |
+| clean | auto 0.25 / 0.30 | 1.000 (never on) | 0 | 0 | 0 | 0% |
+| mild | forced | 0.970 -> 0.971 | 3.55 -> 3.41 | 10.4 -> 10.2 | 3.09 -> 2.80 | - |
+| mild | auto 0.25 / 0.30 | unchanged (never on) | | | | 0% |
+| medium | auto 0.25 | 0.922 -> 0.923 | 5.09 -> 4.96 | 16.9 -> 16.7 | 3.84 -> 3.64 | 98% |
+| medium | auto 0.30 | 0.891 -> 0.891 | 5.29 -> 5.19 | 17.1 -> 17.0 | 4.32 -> 4.16 | 78% |
+| hard | forced / auto | 0.793 -> 0.793 | 7.91 -> 7.83 | 27.9 -> 27.8 | 6.15 -> 6.05 | 98% |
+| dark hard | forced / auto | 0.944 -> 0.954 | 2.73 -> 2.45 | 7.2 -> 6.8 | 2.70 -> 2.37 | 98% |
+
+Every row is the same or slightly better (rounding helps most on dark hard); how often grain
+switches on is unchanged. The clip2 glass-door crop still shows no ghost
+(`out/noise_v3/crops/clip2_door_f135.jpg`).
+
 ## Conclusions
 
 1. **All tested fixes can run together** on these clips: clean clips get nothing, each degraded set
@@ -249,6 +296,7 @@ switches lighting on (backlit hard clip1 98%, clip3 95%, real `clip new.mp4` 94%
    not been retested here.
 3. **The noise fix:** the ghosting on slow low-contrast motion is fixed (Experiment 4), and
    `routing_auto.yaml` uses threshold 0.25 so medium grain is no longer missed (Experiment 5;
-   simulated noise only, `routing.yaml` stays 0.30). Still open: +18 to +40 ms per 640-wide frame.
+   simulated noise only, `routing.yaml` stays 0.30). The fix is now about 5x faster at 640 wide
+   and 4.4x at 1080p (Experiment 6).
 4. Limits: simulated degradations (except the two real clips), one machine under load, no person
    detection check in this test.
