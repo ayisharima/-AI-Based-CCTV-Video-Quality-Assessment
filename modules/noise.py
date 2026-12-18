@@ -76,11 +76,16 @@ class NoiseModule(ProblemModule):
             for f in self._buf:
                 cv2.add(self._sum, f, dst=self._sum, dtype=cv2.CV_32F)
         self._idle = 0
-        mean = self._sum / np.float32(len(self._buf))             # running sum: no 5-frame stack per call
-        f32 = frame.astype(np.float32)
-        diff = np.abs(cv2.cvtColor(f32, cv2.COLOR_BGR2GRAY) - cv2.cvtColor(mean, cv2.COLOR_BGR2GRAY))
-        d = cv2.blur(diff, (7, 7))                               # blur: noise averages out, motion stays
+        n = 1.0 / len(self._buf)
+        mean = cv2.multiply(self._sum, (n, n, n, 0))              # running sum: no 5-frame stack per call
+        # OpenCV calls on whole images below (multi-threaded, no numpy broadcasting copies)
+        g_f = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        d = cv2.blur(cv2.absdiff(g_f, cv2.cvtColor(mean, cv2.COLOR_BGR2GRAY)), (7, 7))  # noise averages out, motion stays
         t = max(MOVE_MIN, MOVE_K * float(np.median(d[::4, ::4])))  # the frame's own noise level
-        keep = np.clip((d - t) / t, 0.0, 1.0)                    # 0 below t, 1 at 2t: soft, no patchwork
+        keep = cv2.multiply(cv2.subtract(d, t), 1.0 / t)          # 0 below t, 1 at 2t: soft, no patchwork
+        cv2.threshold(keep, 1.0, 1.0, cv2.THRESH_TRUNC, dst=keep)
+        cv2.max(keep, 0.0, dst=keep)
         keep = cv2.dilate(keep, np.ones((9, 9), np.uint8))       # also keep the edges of moving things
-        return (mean + keep[..., None] * (f32 - mean)).clip(0, 255).astype(np.uint8)
+        moved = cv2.subtract(frame, mean, dtype=cv2.CV_32F)       # out = mean + keep x (frame - mean)
+        cv2.multiply(moved, cv2.merge((keep, keep, keep)), dst=moved)
+        return cv2.add(mean, moved, dtype=cv2.CV_8U)              # rounds and saturates to 0..255
