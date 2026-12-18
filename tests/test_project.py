@@ -100,12 +100,14 @@ def test_routing_table_is_complete_and_consistent():
 
 
 def test_routing_auto_differs_from_default_only_where_intended():
-    """routing_auto.yaml = routing.yaml + haze on (order 2), lighting moved to order 3, blur off."""
+    """routing_auto.yaml = routing.yaml + haze on (order 2), lighting moved to order 3, blur off,
+    grain threshold 0.25."""
     auto = {r["id"]: r for r in load_routing(os.path.join(ROOT, "routing_auto.yaml"))}
     base = {r["id"]: r for r in load_routing(ROUTING)}
     assert auto.keys() == base.keys()
     changed = {i for i in base if auto[i] != base[i]}
-    assert changed == {"fog", "poor_indoor_light", "blur"}, changed
+    assert changed == {"fog", "poor_indoor_light", "blur", "grain"}, changed
+    assert auto["grain"]["threshold"] == 0.25 and base["grain"]["threshold"] == 0.30
     assert auto["fog"]["module"] == "haze" and auto["fog"]["status"] == "implemented"
     assert auto["blur"]["status"] == "planned"                  # a teammate owns blur
     for i in ("window_backlight", "direct_sunlight"):

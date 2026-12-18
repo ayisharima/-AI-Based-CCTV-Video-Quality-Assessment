@@ -1,13 +1,15 @@
 # THE ROUTING TABLE, AUTO: every tested software fix on together (noise, haze, lighting);
 # backlight and direct sunlight are warn_only. Blur stays planned: a teammate owns the blur
 # module and it is not included yet. routing.yaml (the product default) is unchanged.
+# grain threshold 0.25 (routing.yaml: 0.30): also catches medium grain on clip2 (score 0.26-0.27);
+# clean clips stay below 0.13, and on backlit hard clip1 grain + lighting beat lighting alone.
 # status: implemented -> has a module in modules/ and is fixed in software
 #         planned     -> not built yet; the dashboard only shows the advice
 #         warn_only   -> diagnosed and shown with its camera advice, never corrected
 # order: lower runs first (noise 1 -> haze 2 -> lighting 3): dehaze the raw picture, then brighten
 # threshold: score at or above this counts as "problem present"
 rows:
-  - {id: grain,            problem: "Grain / noise",             family: B, module: noise,     threshold: 0.30, order: 1, status: implemented, camera_fix: "Improve lighting; check gain / ISO settings"}
+  - {id: grain,            problem: "Grain / noise",             family: B, module: noise,     threshold: 0.25, order: 1, status: implemented, camera_fix: "Improve lighting; check gain / ISO settings"}
   - {id: poor_indoor_light, problem: "Poor indoor light",        family: C, module: lighting,  threshold: 0.35, order: 3, status: implemented, camera_fix: "Add lighting or an IR illuminator"}
   - {id: blur,             problem: "Blurry image",             family: A, module: sharpness, threshold: 0.50, order: 4, status: planned, camera_fix: "Re-focus the camera; check the lens"}
   - {id: camera_shake,     problem: "Camera shaking",           family: A, module: null, status: planned, camera_fix: "Tighten the mount"}
