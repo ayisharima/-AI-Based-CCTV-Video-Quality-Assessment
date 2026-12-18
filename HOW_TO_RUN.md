@@ -107,9 +107,9 @@ commits, not squash**: a squash merge gives the commits new IDs, and the next PR
 
 | PR | Branch | Builds on | What it adds |
 |---|---|---|---|
-| 1 | `writer-pr` | main | H.264 output through ffmpeg and `--lossless` FFV1; tests skip Zero-DCE when torch fails to load; `first_frame.jpg` ignored |
+| 1 | `writer-pr` | main | H.264 output through ffmpeg and `--lossless` FFV1; `first_frame.jpg` ignored |
 | 2 | `haze-module` | main | Haze module (dark channel prior) with CLAHE and stretch rivals, `make_haze_clip.py`, `RESULTS_haze.md`; dashboard can choose the routing table and plays the corrected video |
-| 3 | `warn-only` | haze-module | `warn_only` status (diagnose and advise, never correct); window backlight as warn_only |
+| 3 | `warn-only` | haze-module | `warn_only` status (diagnose and advise, never correct); window backlight as warn_only; tests skip Zero-DCE when torch fails to load; GUIDE note on H.264 playback |
 | 4 | `overexposure-module` | warn-only | Overexposure module ("pull" default) with gamma and Reinhard rivals, `RESULTS_overexposure.md` |
 | 5 | `overexposure-warn` | overexposure-module | Direct sunlight as warn_only in `routing.yaml`; dashboard shows the clipped-white share |
 | 6 | `backlight-fix` | overexposure-warn | Backlight warning no longer fires on overexposed (bright) video |
