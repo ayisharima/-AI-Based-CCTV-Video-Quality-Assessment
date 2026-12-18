@@ -99,6 +99,24 @@ def test_routing_table_is_complete_and_consistent():
     assert orders["grain"] < orders["poor_indoor_light"]      # denoise BEFORE brightening
 
 
+def test_routing_auto_differs_from_default_only_where_intended():
+    """routing_auto.yaml = routing.yaml + haze on (order 2), lighting moved to order 3, blur off."""
+    auto = {r["id"]: r for r in load_routing(os.path.join(ROOT, "routing_auto.yaml"))}
+    base = {r["id"]: r for r in load_routing(ROUTING)}
+    assert auto.keys() == base.keys()
+    changed = {i for i in base if auto[i] != base[i]}
+    assert changed == {"fog", "poor_indoor_light", "blur"}, changed
+    assert auto["fog"]["module"] == "haze" and auto["fog"]["status"] == "implemented"
+    assert auto["blur"]["status"] == "planned"                  # a teammate owns blur
+    for i in ("window_backlight", "direct_sunlight"):
+        assert auto[i]["status"] == "warn_only"
+    for r in auto.values():
+        if r["status"] in ("implemented", "warn_only"):
+            assert r["module"] in REGISTRY
+    o = {i: r["order"] for i, r in auto.items() if r["status"] == "implemented"}
+    assert o["grain"] < o["fog"] < o["poor_indoor_light"]       # denoise, dehaze, then brighten
+
+
 def test_pipeline_end_to_end(tmp_path):
     src = str(tmp_path / "clip.mp4")
     w = cv2.VideoWriter(src, cv2.VideoWriter_fourcc(*"mp4v"), 15, (160, 120))
