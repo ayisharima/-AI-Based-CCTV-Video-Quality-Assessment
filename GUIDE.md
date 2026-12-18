@@ -64,6 +64,7 @@ Three ideas to remember:
 1. **A frame is a NumPy array of numbers.** *Diagnose* measures them (brightness is `frame.mean()`), *correct* changes them.
 2. **`routing.yaml` is the control panel.** One row per researched problem: which module, which threshold, what order, and what camera advice to show when software cannot fix it.
    `window_backlight` (exposure module) and `direct_sunlight` (overexposure module, shows how much of the picture is clipped white) use `warn_only` (diagnosed and shown with their advice, never corrected); dust and reflections still need a diagnose module.
+   `routing_auto.yaml` is a second table that switches on every tested fix (haze for fog, lighting, noise; blur stays planned, owned by a teammate). It is for testing, not the default; see `RESULTS_auto.md`. Use it with `python pipeline.py clip.mp4 out routing_auto.yaml`.
 3. **Every module has the same interface** (`reset`, `observe`, `diagnose`, `correct`), so three people can work in parallel without breaking each other.
 
 ---
@@ -352,6 +353,7 @@ Useful prompts:
 ```
 python -m pytest -q                                        all tests
 python pipeline.py clip.mp4 out                            one clip -> out/report.json, out/corrected.mp4
+python pipeline.py clip.mp4 out routing_auto.yaml          same, with every tested fix allowed
 python run_batch.py clips batch_out                        all clips -> batch_summary.csv
 python make_degraded.py good_frames degraded_out           fake damage + score check
 python check_module.py lighting good bad                   scores per image
@@ -365,6 +367,7 @@ python -m streamlit run app.py                             dashboard
 | File | Purpose |
 |---|---|
 | `routing.yaml` | One row per problem: module, threshold, order, advice |
+| `routing_auto.yaml` | Test table: every tested fix switched on (see `RESULTS_auto.md`) |
 | `pipeline.py` | The loop, stability rules, report |
 | `modules/*.py` | One file per problem (the same 4 functions) |
 | `app.py` | Two-panel dashboard |
