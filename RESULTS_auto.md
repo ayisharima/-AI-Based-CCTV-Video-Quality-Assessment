@@ -147,11 +147,32 @@ ms per frame (control -> fix on, clips 1-5): about 17-39 -> 42-67 at 640 wide (+
 - Noise alone does not break the motion test: even at sigma 20 the share of pixels counted as moved
   barely changes (clip1: 3.8% clean -> 4.6% hard).
 
+## Known limitation of the lighting module: backlit windows
+
+The lighting module belongs to a teammate and was not changed. On backlit clips `routing_auto.yaml`
+switches lighting on (backlit hard clip1 98%, clip3 95%, real `clip new.mp4` 94%). The window area
+(input grey >= 200), every 5th frame:
+
+| Clip | Window share of frame | Pure white in window | Window detail (7x7 std) | Clipped, whole frame | Rest of frame |
+|---|---|---|---|---|---|
+| backlit hard clip1 | 9.8% | 81.6% -> 88.3% | 11.1 -> 7.1 | 9.5% -> 9.7% | +35 grey |
+| backlit hard clip3 | 11.3% | 41.1% -> 46.4% | 13.2 -> 9.2 | 12.1% -> 12.5% | +31 grey |
+| `clip new.mp4` (real) | 2.2% | 26.5% -> 40.9% | 15.4 -> 9.0 | 1.1% -> 1.3% | +55 grey |
+
+- **The window loses 30-40% of its remaining detail** and gets 5-14 points more pure white; on the
+  real clip the brightest panes and the sun flare grow slightly. Over the whole frame the clipped
+  share barely changes, because the window is small.
+- **On the real clip the brightened room gets a green-yellow cast and visible compression blocks**
+  in the shadows.
+- The room itself gains far more (+31 to +55 grey levels). Frames: `out/auto/window/clip_new.jpg`,
+  `backlit_hard_clip1.jpg`, `backlit_hard_clip3.jpg`.
+
 ## Conclusions
 
 1. **All tested fixes can run together** on these clips: clean clips get nothing, each degraded set
    gets the fix it needs, and the only stacking (grain + lighting on dark noisy clips) is better
    than lighting alone.
+   The lighting module brightens backlit rooms at the cost of the window (see the known limitation).
 2. **Blur is not included** (teammate's module). Its known misfire on dark clips (RESULTS.md) has
    not been retested here.
 3. **The noise fix needs work before it is trusted on real footage:** ghosting on slow low-contrast
