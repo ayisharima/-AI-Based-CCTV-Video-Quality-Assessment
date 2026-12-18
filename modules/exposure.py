@@ -6,6 +6,11 @@ too dark, so the brightness histogram has two separate humps. The score uses
   - the share of very dark pixels
   - how clearly the histogram has two separate peaks
 A picture that is only dark scores near 0 here; that is the lighting module's job.
+The score is then multiplied by a brightness gate: 1 at a mean grey of 105 or below, 0 at 140
+or above. An overexposed picture also has a lot of white but a BRIGHT mean, and it was flagged
+as backlight before the gate (14 of the 15 overexposed test clips). The gate is the mirror of
+the overexposure module's mean term, so the two warnings split the bright-white pictures
+between them. Every backlit test clip has a mean of 103 or below, so its score is unchanged.
 
 Fix = exposure FUSION (Mertens): blend a darker copy (tames the bright area), the frame
 itself and a brighter copy (lifts the shadows), keeping the best-exposed parts of each.
@@ -29,6 +34,7 @@ BRIGHT_FULL = 0.15      # this share of near-white pixels counts as "fully blown
 DARK_FULL = 0.30        # this share of very dark pixels counts as "fully too dark"
 PEAK_GAP_BINS = 20      # two histogram peaks must be at least 20 x 4 = 80 grey levels apart
 MIN_PEAK_RATIO = 0.10   # the smaller peak must be at least this high vs the larger one
+BRIGHT_MEAN = (105.0, 140.0)  # brightness gate: 1 at mean grey <= 105, 0 at >= 140 (overexposure, not backlight)
 DARK_COPY_MIN_GAIN = 0.55   # darker copy: gain goes down to this when fully blown out
 BRIGHT_COPY_MIN_GAMMA = 0.5 # brighter copy: gamma goes down to this when fully too dark
 
@@ -85,11 +91,14 @@ class ExposureModule(ProblemModule):
         bimodal = _bimodality(gray)
         b_term = float(np.clip(bright / BRIGHT_FULL, 0.0, 1.0))
         d_term = float(np.clip(dark / DARK_FULL, 0.0, 1.0))
-        score = b_term * (0.5 + 0.25 * d_term + 0.25 * bimodal)
+        mean = float(gray.mean())
+        gate = float(np.clip((BRIGHT_MEAN[1] - mean) / (BRIGHT_MEAN[1] - BRIGHT_MEAN[0]), 0.0, 1.0))
+        score = b_term * (0.5 + 0.25 * d_term + 0.25 * bimodal) * gate
         return Diagnosis(self.name, float(np.clip(score, 0.0, 1.0)), {
             "bright_share": round(bright, 3),
             "dark_share": round(dark, 3),
             "bimodality": round(bimodal, 2),
+            "mean_brightness": round(mean, 1),
         })
 
     def _strengths(self, frame):
