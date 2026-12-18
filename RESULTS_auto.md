@@ -125,7 +125,7 @@ around people:
 
 ms per frame (control -> fix on, clips 1-5): about 17-39 -> 42-67 at 640 wide (+18 to +40 ms).
 
-### Findings and problems (noise.py was not changed)
+### Findings and problems (before the ghosting fix in Experiment 4)
 
 - **It works where it switches on:** hard grain SSIM 0.539 -> 0.790, medium 0.783 -> 0.890; the
   background error halves. Around moving people the fix keeps the current (noisy) frame by design,
@@ -146,6 +146,78 @@ ms per frame (control -> fix on, clips 1-5): about 17-39 -> 42-67 at 640 wide (+
   on mild grain it lowers PSNR (35.0 -> 33.8).
 - Noise alone does not break the motion test: even at sigma 20 the share of pixels counted as moved
   barely changes (clip1: 3.8% clean -> 4.6% hard).
+
+## Experiment 4: ghosting fix in noise.py (options A + B)
+
+Change: "moved" is judged against the frame's own noise. Threshold = max(3, 1.6 x median of the
+7x7-blurred difference from the 5-frame mean) instead of a fixed 15 grey levels (A), and between
+the threshold and twice the threshold the current frame is blended in gradually instead of a hard
+mask (B). Why 1.6: on still areas pure noise stays below about 1.4 x the median at every noise
+level tested. The threshold becomes about 3 on clean and dark clips, 7.5 on medium grain and 15 on
+hard grain.
+
+Same noise-alone set and measures as Experiment 3, fix forced on, mean of clips 1-5. Error in grey
+levels against the clean clip (dark hard: clean x 0.15).
+
+| Set | No fix | Old fix SSIM / PSNR | New fix SSIM / PSNR | Around people old -> new | Worst 1% around people | Background |
+|---|---|---|---|---|---|---|
+| clean | 1.000 | 0.991 / 50.6 | **0.997 / 55.9** | **2.00 -> 0.41** | **19.0 -> 4.1** | 0.42 -> 0.41 |
+| mild | 0.925 / 35.0 | 0.967 / 36.0 | 0.970 / 36.5 | 4.23 -> 3.55 | 20.2 -> 10.4 | 3.10 -> 3.09 |
+| medium | 0.783 / 30.3 | 0.921 / 34.0 | 0.922 / 34.1 | 5.30 -> 5.09 | 21.0 -> 16.9 | 3.84 -> 3.84 |
+| hard | 0.539 / 24.7 | 0.790 / 29.9 | **0.793 / 30.0** | 8.43 -> 7.91 | 28.2 -> 27.9 | 6.15 -> 6.15 |
+| dark hard | 0.892 / 36.6 | 0.943 / 38.0 | 0.944 / 38.2 | 2.95 -> 2.73 | **9.8 -> 7.2** | 2.70 -> 2.70 |
+
+All four pass conditions met: clean-clip error around people below the old 2.0 / 19 (now 0.41 /
+4.1); no visible ghost on the clip2 glass door (`out/noise_v2/crops/clip2_door_f135.jpg`: clean /
+old / new / old error x4 / new error x4); hard-grain SSIM within 0.01 of 0.790 (0.793); dark hard
+worst 1% around people at or below 9.8 (7.2). The background is denoised exactly as before; all of
+the change is around moving things. clip5 (camera flicker) is damaged less: clean 0.970 -> 0.992,
+and on mild grain PSNR now rises (old 33.8, new 35.7, no fix 35.0). No slowdown could be measured
+(busy machine; quiet-machine timing still to do).
+
+## Experiment 5: grain threshold 0.25 vs 0.30
+
+Per-sample grain scores, lowest to highest per clip (Experiment 1 runs):
+
+| Set | Scores |
+|---|---|
+| clean | 0.00-0.12 |
+| mild grain | 0.09-0.26 |
+| medium grain | 0.26-0.48 (clip2: 0.26-0.27) |
+| dark easy, hazy, real clips | 0.12 at most |
+| overexposed | up to 0.20 (clip4) |
+| backlit hard | clip1 0.20-0.29, clip3 0.21-0.24, others 0.14 at most |
+
+Noise-alone set, new fix, auto:
+
+| Set | Fix on at 0.30 | Fix on at 0.25 | SSIM 0.30 -> 0.25 |
+|---|---|---|---|
+| clean | 0 of 5 | 0 of 5 | 1.000 -> 1.000 |
+| mild | 0 of 5 | 0 of 5 | unchanged |
+| medium | 4 of 5 (clip2 off) | **5 of 5** | clip2 0.761 -> 0.918; mean 0.891 -> 0.922 |
+| hard | 5 of 5 | 5 of 5 | 0.793 |
+| dark hard | 5 of 5 | 5 of 5 | 0.944 |
+
+At 0.25 mild grain still never switches the fix on (clip1's samples peak at 0.26, but the score
+smoothing and the two-samples-in-a-row rule keep it off). Backlit hard clip1 (up to 0.29) does
+switch grain on at 0.25, so it was run through `routing_auto.yaml` both ways (new noise fix, against
+the clean clip):
+
+| Backlit hard clip1 | Grain off (0.30) | Grain on (0.25) |
+|---|---|---|
+| grain / lighting on | 0% / 98% | 98% / 98% |
+| SSIM / PSNR | 0.472 / 12.5 | **0.585 / 12.6** |
+| error around people (worst 1%) | 44.3 (129) | 43.8 (129) |
+| background error | 44.1 | 42.7 |
+| regressions | 39 | **0** |
+| stability ratio (relative) | 0.60 | 0.22 |
+
+Grain on does not make it worse: lighting brightens the noisy dark room, and denoising first removes
+the grain-score regressions. Cost: 53 -> 97 ms per frame in that run (busy machine).
+
+**`routing_auto.yaml` now uses 0.25; `routing.yaml` (the product default) stays at 0.30.** The
+threshold comes from **simulated** noise (Gaussian, added by script); real camera and compression
+noise may score differently, so it has to be checked on real footage before the default changes.
 
 ## Known limitation of the lighting module: backlit windows
 
@@ -175,7 +247,8 @@ switches lighting on (backlit hard clip1 98%, clip3 95%, real `clip new.mp4` 94%
    The lighting module brightens backlit rooms at the cost of the window (see the known limitation).
 2. **Blur is not included** (teammate's module). Its known misfire on dark clips (RESULTS.md) has
    not been retested here.
-3. **The noise fix needs work before it is trusted on real footage:** ghosting on slow low-contrast
-   motion, a threshold that misses medium grain on one clip, and +18 to +40 ms per 640-wide frame.
+3. **The noise fix:** the ghosting on slow low-contrast motion is fixed (Experiment 4), and
+   `routing_auto.yaml` uses threshold 0.25 so medium grain is no longer missed (Experiment 5;
+   simulated noise only, `routing.yaml` stays 0.30). Still open: +18 to +40 ms per 640-wide frame.
 4. Limits: simulated degradations (except the two real clips), one machine under load, no person
    detection check in this test.
