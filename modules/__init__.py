@@ -23,8 +23,8 @@ REGISTRY = {
     "haze": HazeModule(),               # fog / haze (dark channel prior dehazing)
     "haze_clahe": HazeClaheModule(),    # rival haze fix: CLAHE on L, smoothed over time
     "haze_stretch": HazeStretchModule(),  # rival haze fix: plain contrast stretch, smoothed
-    "overexposure": OverexposureModule(),                      # too much light: undo stops in linear light, clipped -> 240
-    "overexposure_pull": OverexposureModule(clip_mode="pull"), # same, clipped pixels pulled down with the rest
+    "overexposure": OverexposureModule(),                      # too much light: undo stops in linear light, clipped pixels pulled down
+    "overexposure_pull": OverexposureModule(clip_mode="pull"), # same as "overexposure" since pull became the default
     "overexposure_gamma": OverexposureGammaModule(),           # rival: gamma toward mean 110
     "overexposure_reinhard": OverexposureReinhardModule(),     # rival: Reinhard highlight compression on L
 }

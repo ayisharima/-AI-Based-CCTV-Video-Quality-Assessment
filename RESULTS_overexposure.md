@@ -19,10 +19,15 @@ Modules (all share the same diagnosis and the same slow running histogram; only 
 
 | Module | Fix |
 |---|---|
-| `overexposure` (main, "keep") | one tone curve on B, G, R: sRGB -> linear -> x 2^-s -> sRGB. s is chosen so the mean of the **unclipped** pixels (< 250) comes down to 110 (0 to 2.5 stops). Clipped pixels go to **240**, joined by a smooth shoulder from 200 |
-| `overexposure_pull` | the same, but clipped pixels follow the same curve as everything else (pulled down: white becomes grey) |
+| `overexposure` ("keep" in these experiments) | one tone curve on B, G, R: sRGB -> linear -> x 2^-s -> sRGB. s is chosen so the mean of the **unclipped** pixels (< 250) comes down to 110 (0 to 2.5 stops). Clipped pixels go to **240**, joined by a smooth shoulder from 200 |
+| `overexposure_pull` ("pull") | the same, but clipped pixels follow the same curve as everything else (pulled down: white becomes grey) |
 | `overexposure_gamma` | rival (a): `out = 255 x (in / 255) ^ gamma`, gamma >= 1 chosen so the mean of the whole picture comes down to 110 (gamma at most 4). White stays 255 |
 | `overexposure_reinhard` | rival (b): Reinhard-style compression on LAB L only, `Y x (k + Y) / (1 + k Y)`, k <= 1 solved so the picture's mean comes down to 110. White stays white |
+
+**Default changed after these experiments:** `overexposure` now uses "pull" (`clip_mode="pull"`), so
+`overexposure` and `overexposure_pull` are the same. Every "keep" result below was measured with the
+old default; to rerun it use `OverexposureModule(clip_mode="keep")` (`routing_overexposure_forced.yaml`
+now runs pull).
 
 Reinhard's textbook fixed key (0.18 / log-average) was tried first and **brightened** the dark
 overexposed garage (clip1 hard, mean 125 -> 132), so its strength is solved for the same target
@@ -127,7 +132,7 @@ control elsewhere. Best per row in bold.
 
 ### Mild (+0.8 stops)
 
-| Clip | Control | keep (main) | pull | gamma | reinhard |
+| Clip | Control | keep | pull | gamma | reinhard |
 |---|---|---|---|---|---|
 | clip1 | 0.903 / 20.2 | 0.903 / 20.2 | 0.903 / 20.2 | 0.903 / 20.2 | 0.903 / 20.2 |
 | clip3 | 0.943 / 19.0 | 0.961 / 21.9 | 0.963 / **22.2** | **0.968** / 21.7 | 0.966 / 21.9 |
@@ -138,7 +143,7 @@ control elsewhere. Best per row in bold.
 
 ### Medium (+1.5 stops)
 
-| Clip | Control | keep (main) | pull | gamma | reinhard |
+| Clip | Control | keep | pull | gamma | reinhard |
 |---|---|---|---|---|---|
 | clip1 | 0.761 / 15.6 | 0.761 / 15.6 | 0.761 / 15.6 | **0.770 / 15.7** | 0.768 / 15.7 |
 | clip3 | 0.844 / 13.8 | 0.905 / 16.9 | **0.914 / 18.7** | 0.912 / 17.0 | 0.912 / 17.6 |
@@ -149,7 +154,7 @@ control elsewhere. Best per row in bold.
 
 ### Hard (+2.2 stops)
 
-| Clip | Control | keep (main) | pull | gamma | reinhard |
+| Clip | Control | keep | pull | gamma | reinhard |
 |---|---|---|---|---|---|
 | clip1 | 0.625 / 12.9 | 0.625 / 12.9 | 0.625 / 12.9 | **0.747** / 14.3 | 0.742 / **14.4** |
 | clip3 | 0.733 / 10.8 | 0.817 / 13.6 | **0.846 / 16.3** | 0.815 / 14.0 | 0.833 / 14.1 |
@@ -317,9 +322,8 @@ confidence.
    ("keep")** on every flagged clip and level, with no regressions, lower noise and the only
    YOLO gain (clip3). Its cost: blown areas become flat grey patches, and part of its lead is the
    best-case match to how the clips were made.
-5. **"keep" is the current default and should not stay so**: smaller gains, colour casts, and the
-   grain score regresses on clip4 hard. Recommendation: make "pull" the default (one-line change
-   in `modules/__init__.py` or the `clip_mode` default) after you have looked at the montages.
+5. **"keep" was the default and was replaced by "pull"**: smaller gains, colour casts, and the
+   grain score regresses on clip4 hard. `clip_mode` now defaults to "pull".
 6. **The after-fix score is not evidence of a fix.** With pull it falls only because white
    pixels moved under the 240 cut; with keep it mostly does not fall at all. The skip rule never
    rejected a fix (0 samples anywhere), so it is no safety net here.
