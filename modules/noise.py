@@ -3,13 +3,19 @@
 Fix = motion-adaptive TEMPORAL averaging: on a fixed camera the background is
 still while the noise changes, so averaging the last few frames removes noise
 without blurring. Where something moved, the current frame is kept (no ghosts).
+"Moved" is judged against the noise of the frame itself (option A): the threshold is
+MOVE_K x the median of the blurred difference (the typical noise), at least MOVE_MIN. A
+fixed 15 grey levels missed slow, low-contrast motion (a glass door) on clean and dark
+footage, which was then averaged into ghost images. Between the threshold and twice the
+threshold the current frame is blended in gradually (option B), so there is no patchwork
+of averaged and kept areas.
 The first frames of a video (no history yet) use single-frame denoising.
 
 Rule: noise is fixed BEFORE brightening (the routing 'order' column enforces this).
 
 TODO for the owner:
   - estimate noise from the smoothest tiles so texture does not inflate it
-  - tune MOVE_THRESHOLD and the buffer length on real clips
+  - tune MOVE_K / MOVE_MIN and the buffer length on real clips
   - single-frame denoising of the moved pixels
 """
 from collections import deque
@@ -19,7 +25,9 @@ import numpy as np
 from .base import ProblemModule, Diagnosis
 
 BUFFER = 5
-MOVE_THRESHOLD = 15      # gray-level difference that counts as "this pixel moved"
+MOVE_MIN = 3.0          # grey levels: the motion threshold never goes below this
+MOVE_K = 1.6            # threshold = MOVE_K x median blurred difference (pure noise stays below
+                        # about 1.4 x the median on still areas, at every noise level tested)
 
 
 class NoiseModule(ProblemModule):
@@ -54,6 +62,8 @@ class NoiseModule(ProblemModule):
         mean = np.stack(self._buf).astype(np.float32).mean(axis=0)
         f32 = frame.astype(np.float32)
         diff = np.abs(cv2.cvtColor(f32, cv2.COLOR_BGR2GRAY) - cv2.cvtColor(mean, cv2.COLOR_BGR2GRAY))
-        moved = cv2.blur(diff, (7, 7)) > MOVE_THRESHOLD          # blur: noise averages out, motion stays
-        moved = cv2.dilate(moved.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
-        return np.where(moved[..., None], f32, mean).clip(0, 255).astype(np.uint8)
+        d = cv2.blur(diff, (7, 7))                               # blur: noise averages out, motion stays
+        t = max(MOVE_MIN, MOVE_K * float(np.median(d[::4, ::4])))  # the frame's own noise level
+        keep = np.clip((d - t) / t, 0.0, 1.0)                    # 0 below t, 1 at 2t: soft, no patchwork
+        keep = cv2.dilate(keep, np.ones((9, 9), np.uint8))       # also keep the edges of moving things
+        return (mean + keep[..., None] * (f32 - mean)).clip(0, 255).astype(np.uint8)
